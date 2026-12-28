@@ -1,6 +1,6 @@
 import "server-only";
 import { cache } from "react";
-import { FALLBACK_PAGE_SIZE, isValidSlug, ogImagePath, pageHdPath, pagePath, pdfDownloadUrl, withVersion } from "./catalog-urls";
+import { FALLBACK_PAGE_SIZE, isValidSlug, ogImagePath, pageHdPath, pagePath, pdfDownloadUrls, withVersion } from "./catalog-urls";
 import { DEMO_CATALOG, DEMO_SLUG } from "./demo-catalog";
 import { getSiteUrl } from "./site";
 import { getBackendStatus, getStore } from "./store";
@@ -36,7 +36,10 @@ function toViewerCatalog(row: CatalogRow, store: CatalogStore): ViewerCatalog {
     hdPages: hdWidth ? pageUrls(row, store, pageHdPath) : null,
     hdWidth,
     ogImage: withVersion(store.publicUrl(ogImagePath(row.slug)), fileVersion(row)),
-    downloadUrl: row.allow_download && row.pdf_url ? pdfDownloadUrl(row.pdf_url, row.slug) : null,
+    download:
+      row.allow_download && row.pdf_url
+        ? { urls: pdfDownloadUrls(row.pdf_url, row.slug), fileName: `${row.slug}.pdf` }
+        : null,
   };
 }
 

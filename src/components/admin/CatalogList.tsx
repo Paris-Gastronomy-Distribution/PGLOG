@@ -154,15 +154,14 @@ function EditDialog({ catalog, onClose }: { catalog: AdminCatalog | null; onClos
   // Le catalogue n'a pas encore de PDF : l'admin fournit le PDF d'origine, proposé tel quel.
   const needsPdf = Boolean(catalog && allowDownload && !catalog.hasPdf);
 
-  const sendPdf = async (c: AdminCatalog, file: File): Promise<string | null> => {
+  const sendPdf = async (c: AdminCatalog, file: File): Promise<{ parts: number } | { error: string }> => {
     const prep = await preparePdfAction(c.id);
-    if (!prep.ok) return prep.error;
+    if (!prep.ok) return { error: prep.error };
     try {
       setPdfProgress("Envoi du PDF…");
-      await uploadOriginalPdf(file, prep.data, title);
-      return null;
+      return { parts: await uploadOriginalPdf(file, prep.data, title) };
     } catch (err) {
-      return err instanceof PublishError ? err.message : "L'envoi du PDF a échoué. Réessayez.";
+      return { error: err instanceof PublishError ? err.message : "L'envoi du PDF a échoué. Réessayez." };
     } finally {
       setPdfProgress(null);
     }
@@ -179,8 +178,8 @@ function EditDialog({ catalog, onClose }: { catalog: AdminCatalog | null; onClos
         if (!res.ok) return setError(res.error);
       }
 
-      const pdfError = needsPdf && pdfFile ? await sendPdf(catalog, pdfFile) : null;
-      if (pdfError) return setError(pdfError);
+      const sent = needsPdf && pdfFile ? await sendPdf(catalog, pdfFile) : { parts: 0 };
+      if ("error" in sent) return setError(sent.error);
 
       const res = await updateCatalogAction({
         id: catalog.id,
@@ -188,7 +187,7 @@ function EditDialog({ catalog, onClose }: { catalog: AdminCatalog | null; onClos
         description,
         accentColor: accent,
         allowDownload,
-        pdfUploaded: needsPdf,
+        pdfParts: sent.parts,
       });
       if (!res.ok) return setError(res.error);
 

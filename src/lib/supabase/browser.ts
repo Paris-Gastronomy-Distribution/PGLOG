@@ -13,7 +13,7 @@ export function getBrowserSupabase(): SupabaseClient {
   if (!url || !key) throw new Error("Supabase n'est pas configuré dans ce navigateur (variables NEXT_PUBLIC_…).");
   client ??= createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
-    // 2 minutes par fichier : large pour un PDF de 50 Mo, mais jamais bloqué.
+    // 2 minutes par fichier : large pour un fichier de 50 Mo, mais jamais bloqué.
     global: { fetch: fetchWithTimeout(120_000) },
   });
   return client;

@@ -5,7 +5,18 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { requireAdmin, UnauthorizedError } from "@/lib/admin-session";
 import { ADMIN_COOKIE, createSessionToken, passwordMatches, SESSION_MAX_AGE } from "@/lib/auth";
-import { coverPath, ogImagePath, PAGE_HD_WIDTH, pageHdPath, pagePath, pdfPath, withVersion } from "@/lib/catalog-urls";
+import {
+  coverPath,
+  MAX_PDF_PARTS,
+  ogImagePath,
+  PAGE_HD_WIDTH,
+  pageHdPath,
+  pagePath,
+  pdfPath,
+  pdfUploadPaths,
+  withPdfParts,
+  withVersion,
+} from "@/lib/catalog-urls";
 import { catalogPublicUrl, toAdminCatalog, type AdminCatalog } from "@/lib/catalogs";
 import { slugIssue } from "@/lib/slug";
 import { getStore } from "@/lib/store";
@@ -51,7 +62,13 @@ function revalidateCatalog(slug: string) {
 }
 
 /** URL du PDF stocké, versionnée pour contourner le cache CDN s'il est régénéré. */
-const storedPdfUrl = (store: CatalogStore, slug: string) => withVersion(store.publicUrl(pdfPath(slug)), Date.now());
+const storedPdfUrl = (store: CatalogStore, slug: string, parts: number) =>
+  withPdfParts(withVersion(store.publicUrl(pdfPath(slug)), Date.now()), parts);
+
+/** Nombre de fichiers du PDF envoyé : 0 = pas de PDF, plusieurs au-delà de 50 Mo. */
+function checkPdfParts(parts: number) {
+  if (!Number.isInteger(parts) || parts < 0 || parts > MAX_PDF_PARTS) throw new InputError("Envoi du PDF invalide.");
+}
 
 async function requireCatalog(store: CatalogStore, id: string) {
   const row = await store.getById(id);
@@ -127,7 +144,7 @@ export async function prepareUploadAction(input: {
       ...Array.from({ length: input.pageCount }, (_, i) => pageHdPath(input.slug, i + 1)),
       coverPath(input.slug),
       ogImagePath(input.slug),
-      ...(input.withPdf ? [pdfPath(input.slug)] : []),
+      ...(input.withPdf ? pdfUploadPaths(input.slug) : []),
     ];
     return { ok: true, data: { targets: await store.createUploadTargets(paths) } };
   } catch (err) {
@@ -140,7 +157,8 @@ export interface FinalizeInput {
   title: string;
   description: string;
   accentColor: string;
-  withPdf: boolean;
+  /** Nombre de fichiers du PDF envoyé, 0 sans PDF. */
+  pdfParts: number;
   pageCount: number;
   pageWidth: number;
   pageHeight: number;
@@ -155,6 +173,7 @@ export async function finalizeCatalogAction(input: FinalizeInput): Promise<Actio
     checkSlug(input.slug);
     checkTexts(input.title, input.description);
     if (!ACCENT.test(input.accentColor)) throw new InputError("Couleur d'accent invalide.");
+    checkPdfParts(input.pdfParts);
     const dims = [input.pageCount, input.pageWidth, input.pageHeight, input.hdWidth];
     if (!dims.every((n) => Number.isInteger(n) && n > 0)) throw new InputError("Dimensions de pages invalides.");
     if (input.hdWidth > PAGE_HD_WIDTH) throw new InputError("Dimensions de pages invalides.");
@@ -169,8 +188,8 @@ export async function finalizeCatalogAction(input: FinalizeInput): Promise<Actio
       hd_width: input.hdWidth,
       cover_url: store.publicUrl(coverPath(input.slug)),
       accent_color: input.accentColor,
-      allow_download: input.withPdf,
-      pdf_url: input.withPdf ? storedPdfUrl(store, input.slug) : null,
+      allow_download: input.pdfParts > 0,
+      pdf_url: input.pdfParts > 0 ? storedPdfUrl(store, input.slug, input.pdfParts) : null,
     });
     revalidateCatalog(input.slug);
     return { ok: true, data: { url: catalogPublicUrl(input.slug), slug: input.slug } };
@@ -200,8 +219,8 @@ export async function updateCatalogAction(input: {
   description: string;
   accentColor: string;
   allowDownload: boolean;
-  /** true : le navigateur vient d'envoyer le PDF d'origine (voir preparePdfAction). */
-  pdfUploaded?: boolean;
+  /** Nombre de fichiers du PDF d'origine que le navigateur vient d'envoyer (voir preparePdfAction), 0 sinon. */
+  pdfParts: number;
 }): Promise<ActionResult<AdminCatalog>> {
   try {
     await requireAdmin();
@@ -209,15 +228,17 @@ export async function updateCatalogAction(input: {
     checkTexts(input.title, input.description);
     if (!ACCENT.test(input.accentColor)) throw new InputError("Couleur d'accent invalide.");
 
+    checkPdfParts(input.pdfParts);
+
     const current = await requireCatalog(store, input.id);
-    const pdfUrl = input.pdfUploaded ? storedPdfUrl(store, current.slug) : current.pdf_url;
+    const pdfUrl = input.pdfParts > 0 ? storedPdfUrl(store, current.slug, input.pdfParts) : current.pdf_url;
 
     const row = await store.update(input.id, {
       title: input.title.trim(),
       description: input.description.trim() || null,
       accent_color: input.accentColor,
       allow_download: input.allowDownload && Boolean(pdfUrl),
-      ...(input.pdfUploaded ? { pdf_url: pdfUrl } : {}),
+      ...(input.pdfParts > 0 ? { pdf_url: pdfUrl } : {}),
     });
     revalidateCatalog(row.slug);
     return { ok: true, data: toAdminCatalog(row) };
@@ -227,16 +248,18 @@ export async function updateCatalogAction(input: {
 }
 
 /**
- * Pour un catalogue publié sans PDF : destination d'envoi du PDF d'origine
+ * Pour un catalogue publié sans PDF : destinations d'envoi du PDF d'origine
  * choisi par l'admin, et nombre de pages attendu (contrôle de cohérence).
  */
-export async function preparePdfAction(id: string): Promise<ActionResult<{ target: UploadTarget; pageCount: number }>> {
+export async function preparePdfAction(
+  id: string,
+): Promise<ActionResult<{ slug: string; targets: UploadTarget[]; pageCount: number }>> {
   try {
     await requireAdmin();
     const store = requireStore();
     const row = await requireCatalog(store, id);
-    const [target] = await store.createUploadTargets([pdfPath(row.slug)]);
-    return { ok: true, data: { target, pageCount: row.page_count } };
+    const targets = await store.createUploadTargets(pdfUploadPaths(row.slug));
+    return { ok: true, data: { slug: row.slug, targets, pageCount: row.page_count } };
   } catch (err) {
     return failure(err);
   }

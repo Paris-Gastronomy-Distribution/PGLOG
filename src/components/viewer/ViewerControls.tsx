@@ -5,18 +5,19 @@ import {
   ChevronLeft,
   ChevronRight,
   CollapseIcon,
-  DownloadIcon,
   ExpandIcon,
   ShareIcon,
   ZoomInIcon,
   ZoomOutIcon,
 } from "./icons";
+import type { PdfDownload } from "@/lib/types";
+import { DownloadButton } from "./DownloadButton";
 
 /* ---------- Barre du haut ---------- */
 
 interface TopBarProps {
   title: string;
-  downloadUrl: string | null;
+  download: PdfDownload | null;
   fullscreenSupported: boolean;
   isFullscreen: boolean;
   /** true : la barre flotte dans les marges latérales du livre. */
@@ -24,11 +25,12 @@ interface TopBarProps {
   /** Largeur max du titre quand la barre flotte (place libre à gauche du livre). */
   titleMax?: number;
   onShare: () => void;
+  onDownloadError: () => void;
   onToggleFullscreen: () => void;
   ref?: Ref<HTMLElement>;
 }
 
-export function TopBar({ title, downloadUrl, fullscreenSupported, isFullscreen, floating, titleMax, onShare, onToggleFullscreen, ref }: TopBarProps) {
+export function TopBar({ title, download, fullscreenSupported, isFullscreen, floating, titleMax, onShare, onDownloadError, onToggleFullscreen, ref }: TopBarProps) {
   return (
     <header ref={ref} className="v-top" data-floating={floating || undefined}>
       <h1 className="v-title" title={title} style={floating && titleMax ? { maxWidth: titleMax } : undefined}>
@@ -39,12 +41,7 @@ export function TopBar({ title, downloadUrl, fullscreenSupported, isFullscreen, 
           <ShareIcon />
           <span className="v-btn-label">Partager</span>
         </button>
-        {downloadUrl && (
-          <a className="v-btn v-btn--accent" href={downloadUrl} download aria-label="Télécharger le PDF">
-            <DownloadIcon />
-            <span className="v-btn-label">Télécharger</span>
-          </a>
-        )}
+        {download && <DownloadButton download={download} onError={onDownloadError} />}
         {fullscreenSupported && (
           <button
             type="button"

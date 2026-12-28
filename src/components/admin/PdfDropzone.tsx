@@ -100,7 +100,7 @@ export function PdfDropzone({ loaded, loading, error, disabled, onFile, onClear 
         </span>
         {!loading && (
           <span className="text-[13px] text-slate">
-            ou <span className="font-semibold text-brand">choisissez un fichier</span> · 50 Mo maximum
+            ou <span className="font-semibold text-brand">choisissez un fichier</span> · 100 Mo maximum
           </span>
         )}
       </button>

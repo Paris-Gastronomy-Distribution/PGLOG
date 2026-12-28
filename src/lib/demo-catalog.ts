@@ -22,5 +22,5 @@ export const DEMO_CATALOG: ViewerCatalog = {
   hdPages: null,
   hdWidth: null,
   ogImage: "/demo/og.jpg",
-  downloadUrl: "/demo/demo.pdf",
+  download: { urls: ["/demo/demo.pdf"], fileName: "demo.pdf" },
 };

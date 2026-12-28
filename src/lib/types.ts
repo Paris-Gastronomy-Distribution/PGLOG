@@ -44,6 +44,12 @@ export interface ViewerCatalog {
   hdWidth: number | null;
   /** Image d'aperçu 1200×630 (absolue, ou relative au site). */
   ogImage: string;
-  /** URL de téléchargement du PDF, ou null si non autorisé. */
-  downloadUrl: string | null;
+  /** Téléchargement du PDF, ou null si non autorisé. */
+  download: PdfDownload | null;
+}
+
+export interface PdfDownload {
+  /** Une URL, ou les morceaux dans l'ordre pour un PDF de plus de 50 Mo. */
+  urls: string[];
+  fileName: string;
 }

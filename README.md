@@ -142,7 +142,7 @@ Exemple avec `catalogues.mondomaine.fr`. Un sous-domaine est recommandé : il ne
 
 ## 8. Utilisation au quotidien
 
-1. **Sur Canva** : *Partager → Télécharger → PDF Standard*. Le poids maximum est de 50 Mo (*PDF Impression* est souvent trop lourd).
+1. **Sur Canva** : *Partager → Télécharger → PDF Standard*. Le poids maximum est de 100 Mo (*PDF Impression* est souvent trop lourd).
 2. Ouvrez `https://votre-domaine/admin` et saisissez le mot de passe (`ADMIN_PASSWORD`). La session dure 30 jours.
 3. **Accueil** : la liste de vos catalogues. Cliquez sur **Nouveau catalogue**.
 4. **1 · Le PDF** : glissez le fichier dans la zone (ou cliquez pour le choisir). Un aperçu de la couverture et le nombre de pages s'affichent. Le titre est pré-rempli depuis le nom du fichier.
@@ -162,8 +162,8 @@ Exemple avec `catalogues.mondomaine.fr`. Un sous-domaine est recommandé : il ne
 
 | Service | Limite (plan gratuit) | Ce que ça représente |
 |---|---|---|
-| Supabase Storage | 1 Go de stockage | Un catalogue de 24 pages occupe environ 30 à 45 Mo (pages normales + pages HD), plus son PDF d'origine s'il est téléchargeable (souvent 5 à 20 Mo, 50 Mo au maximum). Soit une vingtaine de catalogues en ligne en même temps. Supprimez les anciens catalogues pour libérer de la place. |
-| Supabase Storage | 50 Mo max par fichier | Taille maximale d'un PDF |
+| Supabase Storage | 1 Go de stockage | Un catalogue de 24 pages occupe environ 30 à 45 Mo (pages normales + pages HD), plus son PDF d'origine s'il est téléchargeable (souvent 5 à 20 Mo, 100 Mo au maximum). Soit une vingtaine de catalogues en ligne en même temps. Supprimez les anciens catalogues pour libérer de la place. |
+| Supabase Storage | 50 Mo max par fichier | Un PDF plus lourd (jusqu'à 100 Mo) est stocké en morceaux de 25 Mo, rassemblés automatiquement quand le client clique sur *Télécharger*. |
 | Supabase egress | 5 Go/mois | ~500 lectures complètes d'un catalogue de 24 pages (≈ 10 Mo chacune). Le chargement progressif ne télécharge que les pages réellement feuilletées, et les pages HD seulement au zoom ou sur grand écran Retina. Chaque téléchargement du PDF compte aussi. |
 | Supabase | **Pause après 7 jours sans activité** | La fonction planifiée Netlify quotidienne (`netlify/functions/keepalive.mts`, qui appelle `/api/keepalive`) interroge la base pour éviter la pause. Si le projet est quand même en pause : dashboard Supabase → *Restore project*. |
 | Netlify Free | 300 crédits/mois | Un déploiement en production coûte 15 crédits. Le trafic et les fonctions en consomment aussi, mais peu : les images sont servies par Supabase. Suivez la jauge dans le tableau de bord de l'équipe Netlify. Si les crédits du mois sont épuisés, Netlify met les projets en pause jusqu'au mois suivant. |
@@ -249,7 +249,7 @@ Canva ─PDF─▶ /admin (navigateur)
 | Un badge « Powered by Netlify » apparaît en bas des pages | Badge activé par défaut sur les projets gratuits | Désactivez-le (étape 6.7). Aucun redéploiement nécessaire. |
 | La publication échoue après plusieurs essais | Connexion instable pendant l'envoi | Cliquez sur **Réessayer** : les fichiers partiels sont nettoyés automatiquement. |
 | « Ce navigateur ne sait pas créer d'images WebP » | Safari | Utilisez Chrome, Edge ou Firefox pour l'administration (les clients, eux, peuvent utiliser Safari). |
-| « Ce PDF pèse … la limite est de 50 Mo » | Export *PDF Impression* | Sur Canva, exportez en *PDF Standard*. |
+| « Ce PDF pèse … la limite est de 100 Mo » | Export *PDF Impression* | Sur Canva, exportez en *PDF Standard*. |
 | Les catalogues renvoient une erreur après des semaines sans visite | Projet Supabase mis en pause | Dashboard Supabase → *Restore project*, et vérifiez que `CRON_SECRET` est bien défini. |
 | `npm run dev` : *address already in use :::3000* | Un ancien serveur tourne encore | Fermez-le (Gestionnaire des tâches → *Node.js*) ou lancez `npm run dev -- -p 3001`. |
 | Un lien collé dans LinkedIn montre un ancien aperçu | Cache de LinkedIn | Passez le lien dans le *Post Inspector* LinkedIn. |

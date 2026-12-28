@@ -4,6 +4,12 @@ const nextConfig: NextConfig = {
   // Aucune mention de la plateforme dans les en-têtes HTTP.
   poweredByHeader: false,
 
+  experimental: {
+    // Mode local seulement (/api/dev-storage) : sans ce réglage, Next tronque à
+    // 10 Mo les fichiers envoyés. En ligne, ils partent directement à Supabase.
+    middlewareClientMaxBodySize: "52mb",
+  },
+
   async headers() {
     return [
       {

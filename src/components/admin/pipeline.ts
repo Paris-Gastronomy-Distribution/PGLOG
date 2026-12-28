@@ -9,11 +9,14 @@ import {
 import {
   coverPath,
   MAX_PDF_BYTES,
+  MAX_STORED_FILE_BYTES,
   ogImagePath,
   PAGE_HD_WIDTH,
   PAGE_RENDER_WIDTH,
   pageHdPath,
   pagePath,
+  PDF_PART_BYTES,
+  pdfPartPath,
   pdfPath,
   STORAGE_BUCKET,
 } from "@/lib/catalog-urls";
@@ -79,7 +82,7 @@ export async function openPdf(file: File): Promise<PDFDocumentProxy> {
   if (!looksPdf) throw new PublishError("Ce fichier n'est pas un PDF. Sur Canva : Partager → Télécharger → PDF.");
   if (file.size > MAX_PDF_BYTES) {
     throw new PublishError(
-      `Ce PDF pèse ${formatBytes(file.size)}, la limite est de 50 Mo. Sur Canva, choisissez « PDF Standard » plutôt que « PDF Impression ».`,
+      `Ce PDF pèse ${formatBytes(file.size)}, la limite est de 100 Mo. Sur Canva, choisissez « PDF Standard » plutôt que « PDF Impression ».`,
     );
   }
   if (!webpSupported()) {
@@ -212,6 +215,24 @@ async function uploadFile(target: UploadTarget | undefined, body: Blob, contentT
     console.error(err);
     throw new PublishError(`L'envoi ${label} a échoué après ${RETRY_DELAYS.length + 1} essais. Vérifiez votre connexion puis réessayez.`);
   }
+}
+
+/**
+ * Envoie le PDF : en un seul fichier jusqu'à 50 Mo, en morceaux au-delà.
+ * Renvoie le nombre de fichiers envoyés.
+ */
+async function uploadPdf(targets: UploadTarget[], slug: string, pdf: Blob): Promise<number> {
+  const targetFor = (path: string) => targets.find((t) => t.path === path);
+  if (pdf.size <= MAX_STORED_FILE_BYTES) {
+    await uploadFile(targetFor(pdfPath(slug)), pdf, "application/pdf", "du PDF");
+    return 1;
+  }
+  const count = Math.ceil(pdf.size / PDF_PART_BYTES);
+  for (let i = 0; i < count; i++) {
+    const part = pdf.slice(i * PDF_PART_BYTES, (i + 1) * PDF_PART_BYTES, "application/pdf");
+    await uploadFile(targetFor(pdfPartPath(slug, i + 1)), part, "application/pdf", `du PDF (partie ${i + 1} sur ${count})`);
+  }
+  return count;
 }
 
 /** File d'envois à concurrence limitée. */
@@ -350,11 +371,12 @@ export async function publishCatalog(
     await queue.drain();
     checkAbort();
 
+    let pdfParts = 0;
     if (withPdf) {
       progress.stage = "pdf";
       emit();
       const file = await prepareOriginalPdf(await pdf.getData(), input.title.trim(), total);
-      await uploadFile(targets.get(pdfPath(slug)), file, "application/pdf", "du PDF");
+      pdfParts = await uploadPdf(prep.data.targets, slug, file);
       checkAbort();
     }
 
@@ -365,7 +387,7 @@ export async function publishCatalog(
       title: input.title,
       description: input.description,
       accentColor: input.accentColor,
-      withPdf,
+      pdfParts,
       pageCount: total,
       pageWidth,
       pageHeight,
@@ -389,13 +411,14 @@ export async function publishCatalog(
 
 /**
  * Ajoute le PDF d'origine à un catalogue publié sans PDF. Le fichier choisi
- * doit avoir le même nombre de pages que le catalogue.
+ * doit avoir le même nombre de pages que le catalogue. Renvoie le nombre de
+ * fichiers envoyés (plusieurs au-delà de 50 Mo).
  */
 export async function uploadOriginalPdf(
   file: File,
-  prep: { target: UploadTarget; pageCount: number },
+  prep: { slug: string; targets: UploadTarget[]; pageCount: number },
   title: string,
-): Promise<void> {
+): Promise<number> {
   const pdf = await openPdf(file);
   try {
     if (pdf.numPages !== prep.pageCount) {
@@ -404,7 +427,7 @@ export async function uploadOriginalPdf(
       );
     }
     const blob = await prepareOriginalPdf(await pdf.getData(), title.trim(), pdf.numPages);
-    await uploadFile(prep.target, blob, "application/pdf", "du PDF");
+    return await uploadPdf(prep.targets, prep.slug, blob);
   } finally {
     void pdf.loadingTask.destroy();
   }

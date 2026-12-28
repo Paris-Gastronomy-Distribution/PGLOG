@@ -15,8 +15,17 @@ export const PAGE_RENDER_WIDTH = 1600;
  */
 export const PAGE_HD_WIDTH = 3200;
 
-/** Taille maximale d'un fichier du stockage (plafond du plan gratuit Supabase), donc du PDF. */
-export const MAX_PDF_BYTES = 50 * 1024 * 1024;
+/** Taille maximale du PDF accepté dans l'administration. */
+export const MAX_PDF_BYTES = 100 * 1024 * 1024;
+
+/**
+ * Taille maximale d'UN fichier du stockage : plafond du plan gratuit Supabase,
+ * impossible à relever. Un PDF plus lourd est envoyé en morceaux, rassemblés
+ * par le lecteur au téléchargement.
+ */
+export const MAX_STORED_FILE_BYTES = 50 * 1024 * 1024;
+export const PDF_PART_BYTES = 25 * 1024 * 1024;
+export const MAX_PDF_PARTS = Math.ceil(MAX_PDF_BYTES / PDF_PART_BYTES);
 
 /** Ratio A4 portrait, utilisé si un catalogue n'a pas de dimensions connues. */
 export const FALLBACK_PAGE_SIZE = { width: 1600, height: 2263 } as const;
@@ -35,6 +44,13 @@ export const pageHdPath = (slug: string, pageNumber: number) => `${slug}/${pageN
 export const coverPath = (slug: string) => `${slug}/cover.webp`;
 export const ogImagePath = (slug: string) => `${slug}/og.jpg`;
 export const pdfPath = (slug: string) => `${slug}/${slug}.pdf`;
+/** Morceau n (base 1) d'un PDF trop lourd pour un seul fichier. */
+export const pdfPartPath = (slug: string, part: number) => `${slug}/${slug}.part-${part}.pdf`;
+/** Toutes les destinations possibles du PDF : fichier unique, ou morceaux. */
+export const pdfUploadPaths = (slug: string) => [
+  pdfPath(slug),
+  ...Array.from({ length: MAX_PDF_PARTS }, (_, i) => pdfPartPath(slug, i + 1)),
+];
 
 /** URL publique d'un fichier du bucket. */
 export function storagePublicUrl(path: string): string {
@@ -45,6 +61,21 @@ export function storagePublicUrl(path: string): string {
 /** Ajoute un paramètre de version pour invalider les caches si un slug est réutilisé. */
 export function withVersion(url: string, version: string | number): string {
   return `${url}${url.includes("?") ? "&" : "?"}v=${version}`;
+}
+
+/**
+ * `pdf_url` d'un PDF en morceaux : l'URL habituelle, plus `parts=<nombre>`
+ * (aucune colonne supplémentaire en base).
+ */
+export function withPdfParts(pdfUrl: string, parts: number): string {
+  return parts > 1 ? `${pdfUrl}${pdfUrl.includes("?") ? "&" : "?"}parts=${parts}` : pdfUrl;
+}
+
+/** URLs à télécharger pour obtenir le PDF : une seule, ou une par morceau, dans l'ordre. */
+export function pdfDownloadUrls(pdfUrl: string, slug: string): string[] {
+  const parts = Number(/[?&]parts=(\d+)/.exec(pdfUrl)?.[1] ?? 1);
+  if (parts <= 1) return [pdfDownloadUrl(pdfUrl, slug)];
+  return Array.from({ length: parts }, (_, i) => pdfUrl.replace(/\.pdf(?=\?)/, `.part-${i + 1}.pdf`));
 }
 
 /**

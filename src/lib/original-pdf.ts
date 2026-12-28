@@ -9,7 +9,7 @@
  * réécrire proprement, il est envoyé tel quel.
  */
 
-import { MAX_PDF_BYTES } from "./catalog-urls";
+import { MAX_PDF_BYTES, MAX_STORED_FILE_BYTES } from "./catalog-urls";
 
 export async function prepareOriginalPdf(original: Uint8Array, title: string, expectedPages: number): Promise<Blob> {
   const untouched = () => new Blob([original.slice()], { type: "application/pdf" });
@@ -24,7 +24,9 @@ export async function prepareOriginalPdf(original: Uint8Array, title: string, ex
 
     // Contrôle : le fichier réécrit se relit, avec le même nombre de pages.
     const check = await PDFDocument.load(bytes, { updateMetadata: false });
-    if (check.getPageCount() !== expectedPages || bytes.length > MAX_PDF_BYTES) return untouched();
+    // La réécriture ne doit pas non plus faire franchir un plafond de taille au fichier.
+    const maxBytes = original.length > MAX_STORED_FILE_BYTES ? MAX_PDF_BYTES : MAX_STORED_FILE_BYTES;
+    if (check.getPageCount() !== expectedPages || bytes.length > maxBytes) return untouched();
     return new Blob([bytes.slice()], { type: "application/pdf" });
   } catch (err) {
     console.warn("PDF d'origine envoyé sans réglage d'affichage :", err);

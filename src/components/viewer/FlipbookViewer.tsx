@@ -338,12 +338,13 @@ export default function FlipbookViewer({ catalog }: { catalog: ViewerCatalog }) 
         <TopBar
           ref={headerRef}
           title={catalog.title}
-          downloadUrl={catalog.downloadUrl}
+          download={catalog.download}
           fullscreenSupported={fsSupported}
           isFullscreen={isFs}
           floating={Boolean(layout && layout.offsetTop === 0)}
           titleMax={layout ? Math.max(120, Math.floor(layout.sideSpace - 40)) : undefined}
           onShare={share}
+          onDownloadError={() => showToast("Téléchargement interrompu, réessayez")}
           onToggleFullscreen={toggleFullscreen}
         />
       </div>
