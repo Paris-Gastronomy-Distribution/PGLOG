@@ -15,7 +15,7 @@ interface TouchOptions {
   /** Page qui suit le doigt. */
   book: {
     startDrag: (forward: boolean, x: number, y: number) => boolean;
-    moveDrag: (x: number) => void;
+    moveDrag: (x: number, y: number) => void;
     endDrag: (cancel?: boolean) => void;
   };
   onNext: (corner: "top" | "bottom") => void;
@@ -112,10 +112,10 @@ export function useTouchGestures({ enabled, stageRef, zoom, book, onNext, onPrev
           cb.current.book.startDrag(dx < 0, start.p.x + left, start.p.y + top)
         ) {
           mode = "drag";
-          cb.current.book.moveDrag(e.clientX);
+          cb.current.book.moveDrag(e.clientX, e.clientY);
         }
       } else if (mode === "drag") {
-        cb.current.book.moveDrag(e.clientX);
+        cb.current.book.moveDrag(e.clientX, e.clientY);
       }
     };
 

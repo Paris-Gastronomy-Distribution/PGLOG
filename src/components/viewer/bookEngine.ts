@@ -5,7 +5,7 @@ import { SheetRenderer, type SheetDraw } from "./sheetRenderer";
  * Livre feuilletable.
  *
  * Les pages posées sont de simples éléments HTML ; seules les feuilles en train de
- * tourner sont dessinées en 3D (voir sheetRenderer.ts). Une « position » compte les
+ * tourner sont dessinées par la carte graphique (voir sheetRenderer.ts). Une « position » compte les
  * feuilles déjà tournées : en double page, la position k montre les pages 2k-1 et 2k.
  *
  * Plusieurs feuilles peuvent tourner en même temps, et chacune peut être rattrapée
@@ -13,18 +13,21 @@ import { SheetRenderer, type SheetDraw } from "./sheetRenderer";
  */
 
 /** Durée d'un tour de page complet, en ms : proche de --v-flip dans viewer.css. */
-const TURN_MS = 950;
-/** Courbure maximale d'une feuille, en radians, et d'une couverture (plus rigide). */
-const BEND = 0.88;
-const COVER_BEND = 0.34;
-/** Avance du coin par lequel on tourne. */
-const TILT = 0.075;
+const TURN_MS = 1250;
+/** Inclinaison du pli quand on soulève le coin, en radians ; il se redresse en avançant. */
+const CORNER_ANGLE = 0.62;
 /** Coin soulevé au survol. */
-const PEEK = 0.1;
+const PEEK = 0.075;
 /** Temps que met la feuille à rejoindre la souris ou le doigt. */
 const FOLLOW_MS = 45;
 /** Attente maximale des images d'une feuille avant de changer de page sans animation. */
 const WAIT_MS = 1500;
+/** Relances de la 3D après une coupure par l'appareil. */
+const MAX_RESTARTS = 5;
+/** Au-delà, l'appareil peine (moins de 30 images par seconde). */
+const SLOW_FRAME_MS = 36;
+/** Au-delà, mieux vaut changer de page sans animation. */
+const UNUSABLE_FRAME_MS = 140;
 const MAX_FLYING = 6;
 
 type Corner = "top" | "bottom";
@@ -40,9 +43,12 @@ interface Sheet {
   move: { from: number; kick: number; elapsed: number; ms: number } | null;
   /** Avancement demandé par la souris ou le doigt. */
   held: number | null;
-  /** Sens de la courbure, de -1 à 1, lissé quand la feuille repart dans l'autre sens. */
-  lean: number;
-  corner: 1 | -1;
+  /** Feuille prise à gauche : le pli part du bord gauche. */
+  mirror: boolean;
+  top: boolean;
+  /** Inclinaison du pli, et celle demandée par la souris ou le doigt. */
+  angle: number;
+  heldAngle: number | null;
 }
 
 interface Options {
@@ -63,6 +69,9 @@ interface Options {
   onSettle: (index: number) => void;
 }
 
+/** Inclinaison naturelle du pli selon son avancement. */
+const naturalAngle = (fold: number) => CORNER_ANGLE * (1 - fold) ** 1.6;
+const foldOf = (s: Sheet) => (s.mirror ? 1 - s.t : s.t);
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 export class BookEngine {
@@ -86,8 +95,13 @@ export class BookEngine {
   private moving = false;
   private interactive = true;
   private warmed = false;
+  private restarts = 0;
+  /** Durée moyenne d'une image pendant les tours. */
+  private pace = { frames: 0, ms: 0 };
+  private late = false;
+  private maxDpr = 2;
   private styles = new WeakMap<HTMLElement, string>();
-  private drag: { sheet: Sheet; forward: boolean; x0: number; trail: { t: number; at: number }[] } | null = null;
+  private drag: { sheet: Sheet; forward: boolean; x0: number; y0: number; trail: { t: number; at: number }[] } | null = null;
   private peek: Sheet | null = null;
   /** Dernière position de la souris sur le livre. */
   private pointer: { clientX: number; clientY: number } | null = null;
@@ -101,16 +115,8 @@ export class BookEngine {
     this.last = this.double ? Math.floor(this.count / 2) : this.count - 1;
     this.pos = this.positionOf(options.start);
 
-    if (!options.still) {
-      try {
-        this.renderer = new SheetRenderer(!this.double, () => this.loseRenderer());
-      } catch (err) {
-        // Appareil sans 3D : les pages changent sans animation.
-        console.warn("Animation 3D indisponible", err);
-      }
-    }
     options.container.append(...options.pages);
-    if (this.renderer) options.container.append(this.renderer.canvas);
+    if (!options.still) this.startRenderer();
     this.fit();
     this.place();
     if (options.mouse) this.listenToMouse();
@@ -131,6 +137,10 @@ export class BookEngine {
   private rightPage(position: number) {
     const i = this.double ? position * 2 : position;
     return i < this.count ? i : -1;
+  }
+  /** Page affichée une fois les tours en cours terminés. */
+  get targetIndex() {
+    return this.indexOf(this.wanted);
   }
   /** Position demandée, tours en attente compris. */
   private get wanted() {
@@ -211,8 +221,10 @@ export class BookEngine {
       goal: forward ? 0 : 1,
       move: null,
       held: null,
-      lean: forward ? 1 : -1,
-      corner: corner === "top" ? -1 : 1,
+      mirror: !forward,
+      top: corner === "top",
+      angle: CORNER_ANGLE,
+      heldAngle: null,
     };
     if (forward) this.flying.push(sheet);
     else this.flying.unshift(sheet);
@@ -227,9 +239,10 @@ export class BookEngine {
     const speed = s.v * ms * way;
     // Petite impulsion de départ : la réponse au clic est immédiate. Une feuille
     // renvoyée en sens inverse finit d'abord son élan.
-    const kick = (speed < -0.05 ? Math.max(speed, -0.8) : clamp(speed, 0.75 * distance, 2.2 * distance)) * way;
+    const kick = (speed < -0.05 ? Math.max(speed, -0.8) : clamp(speed, 0.45 * distance, 2.2 * distance)) * way;
     s.goal = goal;
     s.held = null;
+    s.heldAngle = null;
     s.move = { from: s.t, kick, elapsed: 0, ms };
   }
 
@@ -259,22 +272,31 @@ export class BookEngine {
     const sheet = caught ?? this.newSheet(Math.min(to, this.pos), Math.max(to, this.pos), forward, p.y < 0.5 ? "top" : "bottom");
     sheet.move = null;
     sheet.held = sheet.t;
-    this.drag = { sheet, forward, x0: p.x, trail: [] };
+    // Le pointeur emmène le coin, à partir de là où celui-ci se trouve déjà.
+    const shift = 2 * foldOf(sheet) * (sheet.mirror ? 1 : -1);
+    this.drag = { sheet, forward, x0: p.x - shift, y0: p.y, trail: [] };
     this.moving = true;
     this.schedule();
     return true;
   }
 
-  moveDrag(clientX: number) {
+  moveDrag(clientX: number, clientY: number) {
     const d = this.drag;
     if (!d) return;
-    const { x } = this.local(clientX, 0);
-    const travel = this.double ? Math.abs(d.x0) + 1 : 1.15;
-    const u = clamp((d.forward ? d.x0 - x : x - d.x0) / travel, 0, 1);
-    // Le bord de la page reste sous le pointeur : son abscisse suit un cosinus.
-    const turned = Math.acos(1 - 2 * u) / Math.PI;
-    d.sheet.held = d.forward ? turned : 1 - turned;
-    d.trail.push({ t: d.sheet.held, at: performance.now() });
+    const s = d.sheet;
+    const { x, y } = this.local(clientX, clientY);
+    // En page seule, il n'y a pas la place de tirer sur deux largeurs : le coin va plus vite que le doigt.
+    const gain = this.double ? 1 : 1.7;
+    const dx = Math.max(0, (s.mirror ? x - d.x0 : d.x0 - x) * gain);
+    const height = this.o.pageH / this.o.pageW;
+    const dy = (s.top ? y - d.y0 : d.y0 - y) * height;
+    // Le pli est à mi-chemin entre le coin et l'endroit où on l'emmène.
+    const angle = clamp(Math.atan2(dy + dx * 0.12, Math.max(dx, 0.05)), -0.35, 0.85);
+    const reach = Math.hypot(dx, dy) / 2 + Math.max(0, -height * Math.sin(angle));
+    const fold = dx ? clamp(reach / Math.cos(angle), 0, 1) : 0;
+    s.held = s.mirror ? 1 - fold : fold;
+    s.heldAngle = angle;
+    d.trail.push({ t: s.held, at: performance.now() });
     if (d.trail.length > 6) d.trail.shift();
     this.schedule();
   }
@@ -322,10 +344,10 @@ export class BookEngine {
       this.press = { x: e.clientX, y: e.clientY, id: e.pointerId };
     });
     listen("pointermove", (e) => {
-      if (this.drag) this.moveDrag(e.clientX);
+      if (this.drag) this.moveDrag(e.clientX, e.clientY);
       else if (this.press) {
         const dx = e.clientX - this.press.x;
-        if (Math.abs(dx) > 5 && this.startDrag(dx < 0, this.press.x, this.press.y)) this.moveDrag(e.clientX);
+        if (Math.abs(dx) > 5 && this.startDrag(dx < 0, this.press.x, this.press.y)) this.moveDrag(e.clientX, e.clientY);
       } else if (e.pointerType === "mouse") {
         this.pointer = { clientX: e.clientX, clientY: e.clientY };
         this.hover();
@@ -398,6 +420,13 @@ export class BookEngine {
     return this.renderer !== null && this.sheetPages(a, b).every((i) => this.textures.get(i)?.texture);
   }
 
+  /** Le décodage et l'envoi à la carte graphique bloquent certains navigateurs : jamais pendant un tour, sauf si un tour les attend. */
+  private async betweenTurns() {
+    while (!this.dead && !this.queue.length && (this.drag || this.flying.some((s) => s.move))) {
+      await new Promise((r) => setTimeout(r, 60));
+    }
+  }
+
   private async loadTexture(i: number) {
     const url = i >= 0 ? this.o.imageUrl(i) : "";
     if (!url || this.textures.get(i)?.url === url) return;
@@ -408,16 +437,15 @@ export class BookEngine {
       const response = await fetch(url);
       if (!response.ok) throw new Error(String(response.status));
       const blob = await response.blob();
-      // Décodage et mise à la taille exacte hors du fil principal.
+      await this.betweenTurns();
+      if (this.dead || generation !== this.generation) return;
+      // Image mise à la taille exacte de la page.
       const size = {
         resizeWidth: Math.round(this.o.pageW * this.dpr),
         resizeHeight: Math.round(this.o.pageH * this.dpr),
       };
       const bitmap = await createImageBitmap(blob, { ...size, resizeQuality: "high" }).catch(() => createImageBitmap(blob));
-      // Envoi à la carte graphique entre deux tours, sauf si un tour attend cette image.
-      while (!this.dead && !this.queue.length && (this.drag || this.flying.some((s) => s.move))) {
-        await new Promise((r) => setTimeout(r, 60));
-      }
+      await this.betweenTurns();
       if (!this.dead && generation === this.generation && this.renderer) {
         if (previous) this.renderer.deleteTexture(previous);
         this.textures.set(i, { texture: this.renderer.createTexture(bitmap), url });
@@ -453,21 +481,47 @@ export class BookEngine {
     for (let i = 0; i < near.length; i += 2) await Promise.all(near.slice(i, i + 2).map((n) => this.loadTexture(n)));
   }
 
+  private startRenderer() {
+    try {
+      this.renderer = new SheetRenderer(!this.double, () => this.loseRenderer());
+      this.o.container.append(this.renderer.canvas);
+    } catch (err) {
+      // Appareil sans 3D : les pages changent sans animation.
+      console.warn("Animation 3D indisponible", err);
+    }
+  }
+
+  /** L'appareil a coupé la 3D (mémoire, longue mise en veille) : le livre reste lisible, puis elle est relancée. */
   private loseRenderer() {
     if (this.dead) return;
     this.renderer?.canvas.remove();
     this.renderer = null;
+    this.generation++;
     this.textures.clear();
     this.drag = null;
     this.peek = null;
     this.flying = [];
+    this.schedule();
+    if (this.restarts++ < MAX_RESTARTS) setTimeout(() => this.restartRenderer(), 1000);
+  }
+
+  private restartRenderer() {
+    if (this.dead || this.renderer) return;
+    if (document.hidden) {
+      document.addEventListener("visibilitychange", () => this.restartRenderer(), { once: true });
+      return;
+    }
+    this.startRenderer();
+    this.warmed = false;
+    this.fit();
+    void this.fillTextures();
     this.schedule();
   }
 
   /* ---------- Taille ---------- */
 
   private get dpr() {
-    return Math.min(2, window.devicePixelRatio || 1);
+    return Math.min(this.maxDpr, window.devicePixelRatio || 1);
   }
 
   private fit() {
@@ -500,8 +554,15 @@ export class BookEngine {
 
   private tick = (time: number) => {
     this.frame = 0;
-    // Après une image en retard, le mouvement ralentit au lieu de sauter.
-    const dt = this.lastTime ? Math.min(time - this.lastTime, 50) : 0;
+    // Une image en retard isolée ralentit le mouvement au lieu de le faire sauter ;
+    // sur un appareil lent, il garde sa durée normale.
+    const elapsed = this.lastTime ? time - this.lastTime : 0;
+    const dt = Math.min(elapsed, this.late ? 250 : 50);
+    this.late = elapsed > 50;
+    if (elapsed && elapsed < 1000 && this.renderer) {
+      this.pace.frames++;
+      this.pace.ms += (elapsed - this.pace.ms) / Math.min(this.pace.frames, 12);
+    }
     if (this.queue.length) this.pump();
     for (const s of this.flying) this.advance(s, dt);
     while (this.flying[0] && !this.flying[0].move && this.flying[0].held === null && this.flying[0].t === 1) this.flying.shift();
@@ -515,17 +576,34 @@ export class BookEngine {
     this.drawSheets();
 
     const wasFlying = this.lastTime > 0;
-    const active = this.queue.length > 0 || this.flying.some((s) => s.move || (s.held !== null && Math.abs(s.held - s.t) > 0.0004));
+    const active = this.queue.length > 0 || this.flying.some((s) => s.move || ((s.held !== null && Math.abs(s.held - s.t) > 0.0004) || (s.heldAngle !== null && Math.abs(s.heldAngle - s.angle) > 0.002)));
     this.lastTime = active ? time : 0;
     if (active) this.schedule();
     if (this.moving && !this.queue.length && !this.drag && this.flying.every((s) => s === this.peek)) {
       this.moving = false;
+      this.adaptQuality();
       this.o.onSettle(this.indexOf(this.pos));
       void this.fillTextures();
     }
     // La souris attendait sur un bord : la page suivante se soulève à son tour.
     if (wasFlying && !active && !this.flying.length && !this.press) this.hover();
   };
+
+  /** Entre deux tours : dessin moins fin si l'appareil peine, puis plus d'animation s'il ne suit vraiment pas. */
+  private adaptQuality() {
+    const { frames, ms } = this.pace;
+    if (!this.renderer || frames < 6 || ms < SLOW_FRAME_MS) return;
+    this.pace = { frames: 0, ms: 0 };
+    if (this.dpr > 1) {
+      this.maxDpr = Math.max(1, this.dpr - 0.5);
+      this.fit();
+      this.warmed = false;
+    } else if (ms > UNUSABLE_FRAME_MS) {
+      this.restarts = MAX_RESTARTS;
+      this.renderer.destroy();
+      this.loseRenderer();
+    }
+  }
 
   private advance(s: Sheet, dt: number) {
     const before = s.t;
@@ -538,13 +616,13 @@ export class BookEngine {
       const p = m.from + m.kick * u + (10 * d - 6 * m.kick) * u ** 3 + (8 * m.kick - 15 * d) * u ** 4 + (6 * d - 3 * m.kick) * u ** 5;
       s.t = u >= 1 ? s.goal : clamp(p, 0, 1);
       if (u >= 1) s.move = null;
-      const way = s.goal ? 1 : -1;
-      s.lean += (way - s.lean) * (1 - Math.exp(-dt / 130));
     } else if (s.held !== null) {
       s.t += (s.held - s.t) * (1 - Math.exp(-dt / FOLLOW_MS));
       if (Math.abs(s.held - s.t) <= 0.0004) s.t = s.held;
     }
     if (dt) s.v = (s.t - before) / dt;
+    const fold = foldOf(s);
+    s.angle += ((s.heldAngle ?? naturalAngle(fold)) - s.angle) * (1 - Math.exp(-dt / (s.heldAngle === null ? 140 : FOLLOW_MS)));
   }
 
   private drawSheets() {
@@ -562,23 +640,25 @@ export class BookEngine {
   }
 
   private blankSheet(): Sheet {
-    return { a: 0, b: 1, t: 0.5, v: 0, goal: 1, move: null, held: null, lean: 1, corner: 1 };
+    return { a: 0, b: 1, t: 0.5, v: 0, goal: 1, move: null, held: null, mirror: false, top: false, angle: 0.2, heldAngle: null };
   }
 
   private toDraw(s: Sheet, i: number): SheetDraw {
     const [front, back] = this.sheetPages(s.a, s.b);
-    const cover = this.double && (s.a === 0 || (s.b === this.last && this.rightPage(s.b) < 0));
+    const fold = foldOf(s);
     return {
-      t: s.t,
-      bend: (cover ? COVER_BEND : BEND) * s.lean,
-      tilt: (cover ? 0 : TILT) * s.lean * s.corner,
+      fold,
+      // Le pli finit toujours parallèle à la reliure.
+      angle: clamp(s.angle, -3 * (1 - fold), 3 * (1 - fold)),
+      mirror: s.mirror,
+      top: s.top,
       front: this.textures.get(front)?.texture ?? null,
       back: this.textures.get(back)?.texture ?? null,
       paperBack: !this.double,
       // À droite la première feuille est au-dessus, à gauche la dernière.
       lift: 0.4 * ((1 - s.t) * (this.flying.length - i) + s.t * (i + 1)),
       // Page seule : la feuille tournée sort du livre par la gauche.
-      opacity: this.double ? 1 : 1 - clamp((s.t - 0.72) / 0.26, 0, 1),
+      opacity: this.double ? 1 : 1 - clamp((s.t - 0.82) / 0.18, 0, 1),
     };
   }
 

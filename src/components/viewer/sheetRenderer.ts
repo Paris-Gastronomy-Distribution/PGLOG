@@ -1,24 +1,28 @@
 /**
- * Dessin 3D (WebGL2) des feuilles en train de tourner.
+ * Dessin (WebGL2) des feuilles en train de tourner.
  *
- * Une feuille est une grille souple attachée à la reliure. Sa coupe est un arc de
- * cercle : l'angle passe régulièrement de sa valeur à la reliure à celle du bord
- * libre, ce qui donne la courbure d'une vraie page. La carte graphique calcule
+ * La page est prise par un coin et se replie : une ligne de pli balaie la feuille,
+ * du coin jusqu'à la reliure, et la partie repliée se couche à plat de l'autre
+ * côté. Le pli est arrondi, comme du papier souple. La carte graphique calcule
  * tout ; chaque image ne coûte que quelques nombres à envoyer.
  *
- * Repère : origine au milieu de la reliure, x vers la droite, z vers le lecteur.
+ * Repère d'une feuille : X va de la reliure vers le bord extérieur, Y vers le coin
+ * tenu. Une feuille prise à gauche est la même, vue dans un miroir.
  */
 
 export interface SheetPose {
-  /** 0 : à plat à droite ; 1 : à plat à gauche. */
-  t: number;
-  /** Courbure en radians ; positive quand le bord libre est en avance vers la gauche. */
-  bend: number;
-  /** Avance du bas (positive) ou du haut (négative) de la page. */
-  tilt: number;
+  /** Avancement du pli : 0 à plat d'un côté, 1 à plat de l'autre. */
+  fold: number;
+  /** Inclinaison du pli, en radians ; 0 : parallèle à la reliure. */
+  angle: number;
+  /** Feuille prise à gauche. */
+  mirror: boolean;
+  /** Prise par le coin du haut. */
+  top: boolean;
 }
 
 export interface SheetDraw extends SheetPose {
+  /** Page de droite et page de gauche portées par la feuille. */
   front: WebGLTexture | null;
   /** null : dos de papier blanc (mode une page). */
   back: WebGLTexture | null;
@@ -34,76 +38,104 @@ interface Size {
   dpr: number;
 }
 
-/** Marges du dessin autour du livre : une page levée paraît plus grande. */
+/** Marges du dessin autour du livre : le coin replié dépasse un peu. */
 const MARGIN_X = 0.06;
 const MARGIN_Y = 0.16;
-/** Distance de l'œil, en hauteurs de page. */
-const EYE = 3.6;
-const COLS = 56;
-const ROWS = 14;
+/** Distance de l'œil, en hauteurs de page : grande, la page reste à plat sur le livre. */
+const EYE = 12;
+/** Rayon du pli au milieu du tour, en largeurs de page. */
+const RADIUS = 0.075;
+const COLS = 90;
+const ROWS = 50;
 
-const CURVE = /* glsl */ `
+const FOLD = /* glsl */ `
 const float PI = 3.14159265;
-// Angle, x et z d'un point à la distance s (0 à 1) de la reliure.
-vec3 curve(float s, float y, vec3 pose) {
-  float t = clamp(pose.x + pose.z * (2.0 * y - 1.0) * sin(PI * pose.x), 0.0, 1.0);
-  float e = pose.y * sin(PI * t);
-  float a = clamp(PI * t - e, 0.0, PI);
-  float k = clamp(PI * t + e, 0.0, PI) - a;
-  float phi = a + k * s;
-  if (abs(k) < 0.002) return vec3(phi, s * cos(a), s * sin(a));
-  return vec3(phi, (sin(phi) - sin(a)) / k, (cos(a) - cos(phi)) / k);
-}`;
+uniform vec2 page;
+uniform vec4 pose; // avancement, inclinaison, miroir (-1 ou 1), coin du haut (0 ou 1)
+float raised() { return sin(PI * pose.x); }
+float radius() { return RADIUS * page.x * raised() + 0.01; }
+vec2 across() { return vec2(cos(pose.y), sin(pose.y)); }
+// Distance au pli, positive du côté replié. La reliure n'est jamais dépassée : la page y reste attachée.
+float beyond(vec2 p) {
+  vec2 n = across();
+  return dot(p, n) - max(0.0, page.y * n.y) - page.x * n.x * (1.0 - pose.x);
+}
+// Ombre de la partie repliée sur ce qui est dessous.
+float shadow(vec2 p) {
+  float d = beyond(p), r = radius(), away = d - r;
+  if (away < 0.0) {
+    // Point de la feuille qui se trouve au-dessus de p, et distance au bord de la feuille.
+    vec2 over = p + (PI * r - 2.0 * d) * across();
+    vec2 q = abs(over - 0.5 * page) - 0.5 * page;
+    away = length(max(q, 0.0));
+  }
+  float soft = page.x * (0.02 + 0.13 * raised());
+  float k = clamp(1.0 - away / soft, 0.0, 1.0);
+  return 0.34 * k * k * smoothstep(0.0, 0.25, raised());
+}`.replace("RADIUS", String(RADIUS));
 
 const SHEET_VERTEX = /* glsl */ `#version 300 es
 precision highp float;
 in vec2 grid;
-uniform vec2 page, view;
+uniform vec2 view;
 uniform float eye, lift;
-uniform vec3 pose;
 out vec2 at;
-out vec3 surface;
-${CURVE}
+out vec2 flat_;
+out float past;
+${FOLD}
 void main() {
-  vec3 c = curve(grid.x, grid.y, pose);
-  float x = c.y * page.x, z = c.z * page.x + lift, w = 1.0 - z / eye;
   at = grid;
-  surface = vec3(c.x, x, z);
-  gl_Position = vec4(x / view.x, (0.5 - grid.y) * page.y / view.y, -z / (2.0 * eye) * w, w);
+  vec2 p = vec2(grid.x, pose.w > 0.5 ? 1.0 - grid.y : grid.y) * page;
+  float d = beyond(p), r = radius(), z = 0.0;
+  flat_ = p;
+  past = d;
+  if (d > 0.0) {
+    // La feuille s'enroule sur un demi-cylindre, puis repart à plat dans l'autre sens.
+    float turn = min(d / r, PI);
+    float along = r * sin(turn) - max(d - PI * r, 0.0);
+    z = r * (1.0 - cos(turn));
+    p += (along - d) * across();
+  }
+  float y = pose.w > 0.5 ? page.y - p.y : p.y;
+  z += lift;
+  float w = 1.0 - z / eye;
+  gl_Position = vec4(pose.z * p.x / view.x, (0.5 * page.y - y) / view.y, -z / (2.0 * eye) * w, w);
 }`;
 
 const SHEET_FRAGMENT = /* glsl */ `#version 300 es
 precision highp float;
 in vec2 at;
-in vec3 surface;
+in vec2 flat_;
+in float past;
 uniform sampler2D front, back;
 uniform bool paperBack;
-uniform float eye, opacity;
-uniform vec3 pose;
+uniform float opacity;
 out vec4 color;
+${FOLD}
 void main() {
-  float phi = surface.x;
-  // Côté visible : la normale de la feuille regarde-t-elle le lecteur ?
-  bool isFront = sin(phi) * surface.y + cos(phi) * (eye - surface.z) > 0.0;
-  vec3 ink = isFront
-    ? texture(front, at).rgb
-    : paperBack
-      ? mix(vec3(0.965, 0.957, 0.94), texture(front, at).rgb, 0.1)
-      : texture(back, vec2(1.0 - at.x, at.y)).rgb;
+  float r = radius(), turn = clamp(past / r, 0.0, PI);
+  bool folded = turn > 0.5 * PI;
+  vec3 ink;
+  if ((pose.z > 0.0) != folded) ink = texture(front, at).rgb;
+  else if (paperBack) ink = mix(vec3(0.965, 0.957, 0.94), texture(front, at).rgb, 0.1);
+  else ink = texture(back, vec2(1.0 - at.x, at.y)).rgb;
 
-  // Lumière venant d'en haut : la page s'assombrit en se redressant.
-  float facing = clamp(isFront ? cos(phi) : -cos(phi), 0.0, 1.0);
-  float light = 1.0 - 0.42 * pow(1.0 - facing, 1.35);
-  // Reflet doux du papier, qui glisse sur la courbure.
-  float raised = sin(3.14159265 * pose.x);
-  float tilt = isFront ? phi : 3.14159265 - phi;
-  float sheen = 0.1 * raised * exp(-pow((tilt - 0.5) / 0.22, 2.0));
+  // Volume du pli : la page fonce en se redressant, un reflet court le long de l'arrondi.
+  float strength = smoothstep(0.0, 0.3, raised());
+  float light = 1.0 - 0.3 * strength * pow(1.0 - abs(cos(turn)), 1.3);
+  float after = past - PI * r;
+  if (folded) {
+    light -= 0.1 * strength * exp(-max(after, 0.0) / (0.1 * page.x));
+    light += 0.07 * strength * exp(-pow((after - 0.05 * page.x) / (0.045 * page.x), 2.0));
+  } else {
+    light *= 1.0 - shadow(flat_) * step(past, 0.0);
+  }
   // Même ombre de reliure que les pages posées (.fb-page__gutter).
   float g = at.x / GUTTER;
   float gutter = g < 0.38 ? mix(0.2, 0.06, g / 0.38) : mix(0.06, 0.0, clamp((g - 0.38) / 0.62, 0.0, 1.0));
   gutter *= GUTTER_OPACITY;
 
-  color = vec4((ink * light + sheen) * (1.0 - gutter), 1.0) * opacity;
+  color = vec4(min(ink * light, 1.0) * (1.0 - gutter), 1.0) * opacity;
 }`;
 
 const SHADOW_VERTEX = /* glsl */ `#version 300 es
@@ -112,35 +144,21 @@ in vec2 grid;
 uniform vec2 page, view;
 out vec2 at;
 void main() {
-  at = vec2((grid.x * 2.0 - 1.0) * page.x, grid.y);
-  gl_Position = vec4(at.x / view.x, (0.5 - grid.y) * page.y / view.y, 0.0, 1.0);
+  at = vec2((grid.x * 2.0 - 1.0) * page.x, grid.y * page.y);
+  gl_Position = vec4(at.x / view.x, (0.5 * page.y - at.y) / view.y, 0.0, 1.0);
 }`;
 
-/** Ombre portée sur les pages posées : nette près de la feuille, large quand elle est haute. */
+/** Ombre portée sur les pages posées. */
 const SHADOW_FRAGMENT = /* glsl */ `#version 300 es
 precision highp float;
 in vec2 at;
-uniform vec2 page;
-uniform vec3 pose;
 uniform vec2 sides;
 uniform float opacity;
 out vec4 color;
-${CURVE}
+${FOLD}
 void main() {
-  float reach = 0.0, height = 0.0;
-  float side = at.x < 0.0 ? -1.0 : 1.0;
-  for (int i = 1; i <= 8; i++) {
-    vec3 c = curve(float(i) / 8.0, at.y, pose);
-    reach = max(reach, c.y * side);
-    height = max(height, c.z);
-  }
-  float x = abs(at.x) / page.x;
-  float raised = sin(PI * pose.x);
-  float blur = 0.03 + 0.55 * height;
-  float d = clamp((x - reach) / blur, 0.0, 1.0);
-  float near = smoothstep(0.0, 0.12, reach);
-  float dark = 0.34 * near * pow(1.0 - d, 2.2) + 0.1 * (1.0 - x);
-  color = vec4(0.0, 0.0, 0.0, dark * raised * opacity * (side < 0.0 ? sides.x : sides.y));
+  vec2 p = vec2(at.x * pose.z, pose.w > 0.5 ? page.y - at.y : at.y);
+  color = vec4(0.0, 0.0, 0.0, shadow(p) * opacity * (at.x < 0.0 ? sides.x : sides.y));
 }`;
 
 function program(gl: WebGL2RenderingContext, vertex: string, fragment: string) {
@@ -260,13 +278,16 @@ export class SheetRenderer {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     if (!sheets.length) return;
 
+    const setPose = (at: WebGLUniformLocation | null, s: SheetPose) =>
+      gl.uniform4f(at, s.fold, s.angle, s.mirror ? -1 : 1, s.top ? 1 : 0);
+
     gl.disable(gl.DEPTH_TEST);
     gl.useProgram(shadow.p);
     gl.uniform2f(shadow.at("page"), size.pageW, size.pageH);
     gl.uniform2f(shadow.at("view"), view.x, view.y);
     gl.uniform2f(shadow.at("sides"), sides.left ? 1 : 0, sides.right ? 1 : 0);
     for (const s of sheets) {
-      gl.uniform3f(shadow.at("pose"), s.t, s.bend, s.tilt);
+      setPose(shadow.at("pose"), s);
       gl.uniform1f(shadow.at("opacity"), s.opacity);
       gl.drawElements(gl.TRIANGLES, this.count, gl.UNSIGNED_SHORT, 0);
     }
@@ -279,7 +300,7 @@ export class SheetRenderer {
     gl.uniform1i(sheet.at("front"), 0);
     gl.uniform1i(sheet.at("back"), 1);
     for (const s of sheets) {
-      gl.uniform3f(sheet.at("pose"), s.t, s.bend, s.tilt);
+      setPose(sheet.at("pose"), s);
       gl.uniform1f(sheet.at("lift"), s.lift);
       gl.uniform1f(sheet.at("opacity"), s.opacity);
       gl.uniform1i(sheet.at("paperBack"), s.paperBack ? 1 : 0);

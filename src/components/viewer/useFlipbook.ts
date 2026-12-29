@@ -230,6 +230,7 @@ export function useFlipbook({ hostRef, pages, hdPages, hd, layout, touchMode, ti
           },
         });
         loadRange(0, EAGER_PAGES - 1);
+        setCurrent(start);
         loadAround(start);
         setReady(true);
       })
@@ -240,6 +241,8 @@ export function useFlipbook({ hostRef, pages, hdPages, hd, layout, touchMode, ti
 
     return () => {
       disposed = true;
+      // Appareil pivoté en plein tour : le nouveau livre s'ouvre à la page demandée.
+      if (engineRef.current) currentRef.current = engineRef.current.targetIndex;
       engineRef.current?.destroy();
       engineRef.current = null;
       containerRef.current = null;
@@ -292,7 +295,7 @@ export function useFlipbook({ hostRef, pages, hdPages, hd, layout, touchMode, ti
     (forward: boolean, x: number, y: number) => engineRef.current?.startDrag(forward, x, y) ?? false,
     [],
   );
-  const moveDrag = useCallback((x: number) => engineRef.current?.moveDrag(x), []);
+  const moveDrag = useCallback((x: number, y: number) => engineRef.current?.moveDrag(x, y), []);
   const endDrag = useCallback((cancel?: boolean) => engineRef.current?.endDrag(cancel), []);
 
   const retry = useCallback(() => setAttempt((a) => a + 1), []);
