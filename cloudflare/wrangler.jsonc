@@ -1,6 +1,6 @@
 {
   // Relais des fichiers de catalogues. Déploiement : voir README, « Stockage Cloudflare R2 ».
-  "name": "pgd-catalogues",
+  "name": "fichiers",
   "main": "worker.mjs",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
