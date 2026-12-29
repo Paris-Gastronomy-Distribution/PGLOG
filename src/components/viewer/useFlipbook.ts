@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { PageFlip } from "page-flip";
 import { nextSpreadStart, prevSpreadStart, spreadStart, type BookLayout } from "./layout";
+import { loadSmoothly } from "./smoothFlip";
 
 /**
  * Pages haute définition voulues :
@@ -17,7 +18,8 @@ const EAGER_PAGES = 4;
 /** Fenêtre de préchargement autour de la page courante. */
 const PRELOAD_BEHIND = 2;
 const PRELOAD_AHEAD = 6;
-const FLIP_DURATION = 750;
+/** Durée d'un tour de page, en ms : identique à --v-flip dans viewer.css. */
+const FLIP_DURATION = 800;
 
 interface Options {
   /** Élément géré par React dans lequel le conteneur StPageFlip est inséré. */
@@ -141,19 +143,16 @@ function downgradePage(page: HTMLElement | undefined) {
 }
 
 /**
- * Neutralise une instance détruite. StPageFlip 2.0.7 ne stoppe ni sa boucle
- * requestAnimationFrame ni son écouteur `resize` dans destroy() : sans ça,
- * l'ancienne instance continuerait d'écrire dans les pages réutilisées.
+ * Neutralise une instance détruite : StPageFlip 2.0.7 oublie son écouteur
+ * `resize` dans destroy(), qui continuerait d'écrire dans les pages réutilisées.
  */
 function teardown(pf: PageFlip) {
   const ui = pf.getUI() as unknown as { onResize?: () => void } | undefined;
-  const render = pf.getRender() as unknown as { render?: (t: number) => void } | undefined;
   try {
     pf.destroy();
   } catch {
     // instance partiellement initialisée : rien à faire
   }
-  if (render) render.render = () => {};
   if (ui?.onResize) window.removeEventListener("resize", ui.onResize);
 }
 
@@ -214,6 +213,7 @@ export function useFlipbook({ hostRef, pages, hdPages, hd, layout, touchMode, ti
 
     let disposed = false;
     let pf: PageFlip | null = null;
+    let stopDrawing = () => {};
     const container = document.createElement("div");
     container.className = `fb-book fb-book--${mode}`;
     host.appendChild(container);
@@ -279,7 +279,8 @@ export function useFlipbook({ hostRef, pages, hdPages, hd, layout, touchMode, ti
           if (!disposed) setReady(true);
         });
 
-        pf.loadFromHTML(els);
+        const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        stopDrawing = loadSmoothly(pf, els, still ? 1 : FLIP_DURATION);
         sizeContainer(container, L); // StPageFlip impose min-width/min-height : on les neutralise.
         pfRef.current = pf;
 
@@ -295,6 +296,7 @@ export function useFlipbook({ hostRef, pages, hdPages, hd, layout, touchMode, ti
       disposed = true;
       pfRef.current = null;
       containerRef.current = null;
+      stopDrawing();
       if (pf) teardown(pf);
       container.remove();
     };
@@ -327,15 +329,14 @@ export function useFlipbook({ hostRef, pages, hdPages, hd, layout, touchMode, ti
   useEffect(() => {
     const els = pageElsRef.current;
     const L = layoutRef.current;
-    if (!els || !L || !ready) return;
+    // Jamais pendant un tour : remplacer une image à ce moment-là crée un à-coup.
+    if (!els || !L || !ready || target !== null) return;
     const keep = new Set<number>();
     if (hd !== "off") {
       const span = L.mode === "double" ? 2 : 1;
       const around = hd === "screen" ? span : 0;
-      for (const index of new Set([current, target ?? current])) {
-        const start = spreadStart(index, pageCount, L.mode);
-        for (let i = start - around; i < start + span + around; i++) if (i >= 0 && i < pageCount) keep.add(i);
-      }
+      const start = spreadStart(current, pageCount, L.mode);
+      for (let i = start - around; i < start + span + around; i++) if (i >= 0 && i < pageCount) keep.add(i);
     }
     els.forEach((el, i) => (keep.has(i) ? upgradePage(el) : downgradePage(el)));
   }, [hd, current, target, ready, mode, pageCount]);

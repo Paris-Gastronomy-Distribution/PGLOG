@@ -10,7 +10,7 @@
   --v-line: rgba(255, 255, 255, 0.09);
   --v-glass: rgba(255, 255, 255, 0.055);
   --v-ease: cubic-bezier(0.45, 0.05, 0.25, 1);
-  --v-flip: 750ms;
+  --v-flip: 800ms;
 
   position: fixed;
   inset: 0;
