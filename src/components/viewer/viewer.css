@@ -718,10 +718,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .viewer {
-    --v-flip: 1ms;
-  }
-
   .v-book-skeleton::after,
   .v-placeholder::after,
   .fb-page__skeleton::after {

@@ -59,8 +59,6 @@ interface Options {
   pageH: number;
   start: number;
   mouse: boolean;
-  /** Mouvement réduit demandé dans le système : pages changées sans animation. */
-  still: boolean;
   /** Adresse de l'image à utiliser pour une page pendant l'animation. */
   imageUrl: (index: number) => string;
   /** Le livre part vers cette page (première de la double page). */
@@ -116,7 +114,9 @@ export class BookEngine {
     this.pos = this.positionOf(options.start);
 
     options.container.append(...options.pages);
-    if (!options.still) this.startRenderer();
+    // Le tour de page est joué même si le système demande moins d'animations : beaucoup de PC
+    // Windows ont ce réglage, et la page ne bouge que lorsque le lecteur la tourne.
+    this.startRenderer();
     this.fit();
     this.place();
     if (options.mouse) this.listenToMouse();

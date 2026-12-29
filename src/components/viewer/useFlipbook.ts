@@ -216,7 +216,6 @@ export function useFlipbook({ hostRef, pages, hdPages, hd, layout, touchMode, ti
           pageH: L.pageH,
           start,
           mouse: !touchMode,
-          still: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
           imageUrl: (i) => imagesRef.current[i],
           onTarget: (index) => {
             setTarget(index);
