@@ -79,6 +79,11 @@ export default function FlipbookViewer({ catalog }: { catalog: ViewerCatalog }) 
     title: catalog.title,
   });
 
+  // Signale à SelfHeal que le lecteur a bien démarré.
+  useEffect(() => {
+    document.documentElement.dataset.viewer = "ready";
+  }, []);
+
   /* ---------- Géométrie : partie visible, recentrage, ombre ---------- */
 
   const mode = layout?.mode ?? "double";

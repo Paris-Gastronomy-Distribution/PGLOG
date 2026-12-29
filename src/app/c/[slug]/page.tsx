@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { preconnect, preload } from "react-dom";
 import { DisabledScreen } from "@/components/StatusScreen";
 import FlipbookViewer from "@/components/viewer/FlipbookViewer";
+import { SelfHeal } from "@/components/viewer/SelfHeal";
 import { lookupCatalog } from "@/lib/catalogs";
 
 /**
@@ -73,5 +74,10 @@ export default async function CatalogPage({ params }: Props) {
     preload(href, { as: "image", fetchPriority: i === 0 ? "high" : "auto" });
   });
 
-  return <FlipbookViewer catalog={catalog} />;
+  return (
+    <>
+      <SelfHeal />
+      <FlipbookViewer catalog={catalog} />
+    </>
+  );
 }
