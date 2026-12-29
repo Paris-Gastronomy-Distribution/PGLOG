@@ -11,8 +11,12 @@
 
 import { MAX_PDF_BYTES, MAX_STORED_FILE_BYTES } from "./catalog-urls";
 
+/** Au-delà, la réécriture demanderait trop de mémoire au navigateur : le fichier est envoyé tel quel. */
+const MAX_REWRITE_BYTES = 100 * 1024 * 1024;
+
 export async function prepareOriginalPdf(original: Uint8Array, title: string, expectedPages: number): Promise<Blob> {
-  const untouched = () => new Blob([original.slice()], { type: "application/pdf" });
+  const untouched = () => new Blob([original as Uint8Array<ArrayBuffer>], { type: "application/pdf" });
+  if (original.length > MAX_REWRITE_BYTES) return untouched();
   try {
     const { PDFDocument, PDFName } = await import("pdf-lib");
     const doc = await PDFDocument.load(original, { updateMetadata: false });

@@ -13,7 +13,7 @@ const SLUG = "[a-z0-9]+(?:-[a-z0-9]+)*";
 const FILE = new RegExp(`^/(${SLUG}/[a-z0-9.-]+\\.(webp|jpg|pdf))$`);
 const FOLDER = new RegExp(`^/(${SLUG}/)$`);
 const MAX_BYTES = 50 * 1024 * 1024;
-const MAX_PARTS = 10;
+const MAX_PARTS = 20; // 500 Mo en morceaux de 25 Mo (voir src/lib/catalog-urls.ts)
 
 const CORS = {
   "access-control-allow-origin": "*",

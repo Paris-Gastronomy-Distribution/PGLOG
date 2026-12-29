@@ -80,7 +80,7 @@ export async function openPdf(file: File): Promise<PDFDocumentProxy> {
   if (!looksPdf) throw new PublishError("Ce fichier n'est pas un PDF. Sur Canva : Partager → Télécharger → PDF.");
   if (file.size > MAX_PDF_BYTES) {
     throw new PublishError(
-      `Ce PDF pèse ${formatBytes(file.size)}, la limite est de 100 Mo. Sur Canva, choisissez « PDF Standard » plutôt que « PDF Impression ».`,
+      `Ce PDF pèse ${formatBytes(file.size)}, la limite est de 500 Mo. Sur Canva, choisissez « PDF Standard » plutôt que « PDF Impression ».`,
     );
   }
   if (!webpSupported()) {

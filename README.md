@@ -71,7 +71,7 @@ En local, les catalogues sont enregistrés sur votre ordinateur (dossier `.local
 
 ## 4. Utilisation au quotidien
 
-1. **Sur Canva** : *Partager → Télécharger → PDF Standard*. Le poids maximum est de 100 Mo (*PDF Impression* est souvent trop lourd).
+1. **Sur Canva** : *Partager → Télécharger → PDF Standard*. Le poids maximum est de 500 Mo par PDF, mais un PDF léger se télécharge plus vite chez vos clients.
 2. Ouvrez `https://votre-domaine/admin` et saisissez le mot de passe (`ADMIN_PASSWORD`). La session dure 30 jours.
 3. **Accueil** : la liste de vos catalogues. Cliquez sur **Nouveau catalogue**.
 4. **1 · Le PDF** : glissez le fichier dans la zone (ou cliquez pour le choisir). Un aperçu de la couverture et le nombre de pages s'affichent. Le titre est pré-rempli depuis le nom du fichier.
@@ -91,7 +91,7 @@ En local, les catalogues sont enregistrés sur votre ordinateur (dossier `.local
 
 | Service Cloudflare | Limite gratuite | Ce que ça représente |
 |---|---|---|
-| R2 (fichiers) | 10 Go, trafic non facturé | Un catalogue de 24 pages occupe environ 30 à 45 Mo, plus son PDF (100 Mo au maximum) : environ 70 catalogues avec un PDF de 100 Mo, ou 200 avec un PDF plus léger. **Au-delà, Cloudflare facture** environ 0,02 $ par Go et par mois. |
+| R2 (fichiers) | 10 Go, trafic non facturé | Un catalogue de 24 pages occupe environ 30 à 45 Mo, plus son PDF (500 Mo au maximum) : environ 70 catalogues avec un PDF de 100 Mo, ou 200 avec un PDF plus léger. **Au-delà, Cloudflare facture** environ 0,02 $ par Go et par mois. La place utilisée est affichée en bas de l'accueil de l'administration. |
 | Workers (site et relais) | 100 000 requêtes/jour | Une requête par page de catalogue affichée, par ouverture de lien et par PDF téléchargé. Au-delà, erreurs jusqu'à minuit UTC. |
 | Workers | 10 ms de calcul par requête | Un catalogue en cache demande environ 3 ms. L'administration et le premier affichage d'un catalogue dépassent (12 à 250 ms mesurés) : Cloudflare l'a toléré dans tous les essais, sans le garantir. Si une « Error 1102 » apparaît, l'offre Workers payante (environ 5 $ par mois) règle le problème. |
 | D1 (base) | 5 Go, 5 millions de lignes lues/jour | Très loin des besoins du site. |
@@ -178,7 +178,7 @@ Canva ─PDF─▶ /admin (navigateur)
 | « Mot de passe non configuré » sur la page de connexion | `ADMIN_PASSWORD` absent | En local : `.env.local`. En ligne : `npm run password`. |
 | La publication échoue après plusieurs essais | Connexion instable pendant l'envoi | Cliquez sur **Réessayer** : les fichiers partiels sont nettoyés automatiquement. |
 | « Ce navigateur ne sait pas créer d'images WebP » | Safari | Utilisez Chrome, Edge ou Firefox pour l'administration (les clients, eux, peuvent utiliser Safari). |
-| « Ce PDF pèse … la limite est de 100 Mo » | Export *PDF Impression* | Sur Canva, exportez en *PDF Standard*. |
+| « Ce PDF pèse … la limite est de 500 Mo » | Export *PDF Impression* | Sur Canva, exportez en *PDF Standard*. |
 | `npm run dev` : *address already in use :::3000* | Un ancien serveur tourne encore | Fermez-le (Gestionnaire des tâches → *Node.js*) ou lancez `npm run dev -- -p 3001`. |
 | Un lien collé dans LinkedIn montre un ancien aperçu | Cache de LinkedIn | Passez le lien dans le *Post Inspector* LinkedIn. |
 | « Error 1102 » ou « Error 1027 » | Limite de calcul (1102) ou de requêtes du jour (1027) atteinte | Réessayez ; si cela se répète, passez à l'offre Workers payante (étape 5). |

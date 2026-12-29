@@ -35,4 +35,6 @@ export interface CatalogStore {
   purgeFiles(slug: string): Promise<void>;
   createUploadTargets(paths: string[]): Promise<UploadTarget[]>;
   publicUrl(path: string): string;
+  /** Place occupée par tous les fichiers, en octets ; null en local. */
+  usedBytes(): Promise<number | null>;
 }

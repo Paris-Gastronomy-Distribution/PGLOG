@@ -14,7 +14,10 @@ export const PAGE_RENDER_WIDTH = 1600;
 export const PAGE_HD_WIDTH = 3200;
 
 /** Taille maximale du PDF accepté dans l'administration. */
-export const MAX_PDF_BYTES = 100 * 1024 * 1024;
+export const MAX_PDF_BYTES = 500 * 1024 * 1024;
+
+/** Place gratuite sur Cloudflare R2, tous catalogues confondus (Go décimaux, comme la facturation). */
+export const FREE_STORAGE_BYTES = 10_000_000_000;
 
 /**
  * Taille maximale d'UN fichier envoyé (voir aussi MAX_BYTES dans

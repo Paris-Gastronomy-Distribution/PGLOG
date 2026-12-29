@@ -12,7 +12,11 @@ interface D1Statement {
   run(): Promise<unknown>;
 }
 interface FilesBucket {
-  list(options: { prefix: string; limit: number }): Promise<{ objects: { key: string }[]; truncated: boolean }>;
+  list(options: { prefix?: string; limit: number; cursor?: string }): Promise<{
+    objects: { key: string; size: number }[];
+    truncated: boolean;
+    cursor?: string;
+  }>;
   delete(keys: string[]): Promise<void>;
 }
 
@@ -116,5 +120,17 @@ export function createCloudflareStore(): CatalogStore {
     purgeFiles,
     createUploadTargets: async (paths) => paths.map((path) => ({ path, url: uploads.uploadUrl(path) })),
     publicUrl: uploads.publicUrl,
+
+    usedBytes: () =>
+      attempt("Lecture du stockage impossible", async () => {
+        let total = 0;
+        let cursor: string | undefined;
+        do {
+          const page = await env.FILES.list({ limit: 1000, cursor });
+          for (const o of page.objects) total += o.size;
+          cursor = page.truncated ? page.cursor : undefined;
+        } while (cursor);
+        return total;
+      }),
   };
 }

@@ -92,6 +92,8 @@ export function createLocalStore(): CatalogStore {
       return paths.map((p) => ({ path: p, url: `/api/dev-storage/${p}` }));
     },
 
+    usedBytes: async () => null,
+
     publicUrl(p) {
       return `/api/dev-storage/${p}`;
     },
