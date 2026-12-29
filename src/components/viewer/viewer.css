@@ -1,6 +1,6 @@
 /* =============================================================================
    Viewer de catalogue — styles
-   Les pages du livre sont créées hors de React (StPageFlip) : leurs styles
+   Les pages du livre sont créées hors de React (bookEngine.ts) : leurs styles
    vivent ici, sous forme de classes globales préfixées `fb-`.
    ============================================================================= */
 
@@ -10,7 +10,7 @@
   --v-line: rgba(255, 255, 255, 0.09);
   --v-glass: rgba(255, 255, 255, 0.055);
   --v-ease: cubic-bezier(0.45, 0.05, 0.25, 1);
-  --v-flip: 800ms;
+  --v-flip: 900ms;
 
   position: fixed;
   inset: 0;
@@ -329,13 +329,24 @@
   font-size: 15px;
 }
 
-/* ---------- Pages (DOM StPageFlip) ---------- */
+/* ---------- Pages ---------- */
 
 .fb-book {
   position: relative;
+  touch-action: pan-y pinch-zoom;
+}
+
+/* Feuilles en train de tourner, dessinées en 3D (sheetRenderer.ts). */
+.fb-sheets {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
 }
 
 .fb-page {
+  position: absolute;
+  top: 0;
+  left: 0;
   overflow: hidden;
   background: #efece7;
 }
@@ -394,13 +405,13 @@
   pointer-events: none;
 }
 
-.stf__item.--left .fb-page__gutter {
+.fb-page--left .fb-page__gutter {
   left: auto;
   right: 0;
   background: linear-gradient(to left, rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.06) 38%, rgba(0, 0, 0, 0));
 }
 
-.stf__item.--right .fb-page__gutter {
+.fb-page--right .fb-page__gutter {
   background: linear-gradient(to right, rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.06) 38%, rgba(0, 0, 0, 0));
 }
 

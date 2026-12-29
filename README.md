@@ -141,10 +141,10 @@ Canva ─PDF─▶ /admin (navigateur)
         relais « fichiers » ─▶ R2   {slug}/page-001.webp …
         site « www »        ─▶ D1   table catalogs
                ▼
-        /c/{slug} : le viewer charge uniquement des images légères (StPageFlip)
+        /c/{slug} : le viewer charge uniquement des images légères
 ```
 
-- **Stack** : Next.js 15 (App Router) · TypeScript · Tailwind CSS · Cloudflare Workers, D1 et R2 (OpenNext) · pdfjs-dist · page-flip (StPageFlip).
+- **Stack** : Next.js 15 (App Router) · TypeScript · Tailwind CSS · Cloudflare Workers, D1 et R2 (OpenNext) · pdfjs-dist · WebGL2 (pages qui tournent).
 - **Lecture des catalogues** : côté serveur uniquement. Ni la base ni la liste des fichiers ne sont accessibles publiquement : un lien n'est connu que de ceux qui le reçoivent.
 - **Indexation** : les pages catalogue sont marquées `noindex` et n'apparaissent pas dans Google.
 - **Cache** : chaque page catalogue est gardée en cache (bucket `pgd-cache`) dès sa première visite. L'admin l'invalide à chaque modification.

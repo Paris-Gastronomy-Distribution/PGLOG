@@ -12,6 +12,12 @@ interface TouchOptions {
   enabled: boolean;
   stageRef: RefObject<HTMLElement | null>;
   zoom: ZoomPan;
+  /** Page qui suit le doigt. */
+  book: {
+    startDrag: (forward: boolean, x: number, y: number) => boolean;
+    moveDrag: (x: number) => void;
+    endDrag: (cancel?: boolean) => void;
+  };
   onNext: (corner: "top" | "bottom") => void;
   onPrev: (corner: "top" | "bottom") => void;
 }
@@ -28,15 +34,15 @@ const mid = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y)
 
 /**
  * Gestes tactiles (écrans tactiles uniquement) sur la scène :
- * - glisser gauche/droite → page suivante/précédente (animation StPageFlip) ;
+ * - glisser gauche/droite → la page suit le doigt, puis se tourne ou retombe ;
  * - toucher le bord gauche/droit → page précédente/suivante ;
  * - pincer → zoom, double toucher → zoom ×2,5 / retour ;
  * - glisser quand zoomé → déplacement.
  */
-export function useTouchGestures({ enabled, stageRef, zoom, onNext, onPrev }: TouchOptions) {
-  const cb = useRef({ zoom, onNext, onPrev });
+export function useTouchGestures({ enabled, stageRef, zoom, book, onNext, onPrev }: TouchOptions) {
+  const cb = useRef({ zoom, book, onNext, onPrev });
   useEffect(() => {
-    cb.current = { zoom, onNext, onPrev };
+    cb.current = { zoom, book, onNext, onPrev };
   });
 
   useEffect(() => {
@@ -44,7 +50,7 @@ export function useTouchGestures({ enabled, stageRef, zoom, onNext, onPrev }: To
     if (!enabled || !stage) return;
 
     const pointers = new Map<number, Point>();
-    let mode: "none" | "swipe" | "pan" | "pinch" = "none";
+    let mode: "none" | "swipe" | "drag" | "pan" | "pinch" = "none";
     let start = { p: { x: 0, y: 0 }, t: 0, tx: 0, ty: 0, s: 1, d: 1, m: { x: 0, y: 0 } };
     let lastTap: { t: number; p: Point } | null = null;
     let tapTimer: ReturnType<typeof setTimeout> | undefined;
@@ -64,6 +70,7 @@ export function useTouchGestures({ enabled, stageRef, zoom, onNext, onPrev }: To
     };
 
     const beginPinch = () => {
+      if (mode === "drag") cb.current.book.endDrag(true);
       const [a, b] = [...pointers.values()];
       const t = cb.current.zoom.get();
       start = { ...start, d: Math.max(1, dist(a, b)), m: mid(a, b), s: t.s, tx: t.x, ty: t.y };
@@ -95,6 +102,20 @@ export function useTouchGestures({ enabled, stageRef, zoom, onNext, onPrev }: To
       } else if (mode === "pan") {
         z.touchGesture();
         z.panTo(start.tx + (p.x - start.p.x), start.ty + (p.y - start.p.y));
+      } else if (mode === "swipe") {
+        const dx = p.x - start.p.x;
+        const dy = p.y - start.p.y;
+        const { left, top } = stage.getBoundingClientRect();
+        if (
+          Math.abs(dx) > TAP_MOVE &&
+          Math.abs(dx) > Math.abs(dy) * 1.2 &&
+          cb.current.book.startDrag(dx < 0, start.p.x + left, start.p.y + top)
+        ) {
+          mode = "drag";
+          cb.current.book.moveDrag(e.clientX);
+        }
+      } else if (mode === "drag") {
+        cb.current.book.moveDrag(e.clientX);
       }
     };
 
@@ -138,6 +159,11 @@ export function useTouchGestures({ enabled, stageRef, zoom, onNext, onPrev }: To
         return;
       }
       if (pointers.size > 0) return;
+      if (mode === "drag") {
+        cb.current.book.endDrag(e.type === "pointercancel");
+        mode = "none";
+        return;
+      }
 
       const dx = p.x - start.p.x;
       const dy = p.y - start.p.y;
@@ -172,7 +198,7 @@ export function useTouchGestures({ enabled, stageRef, zoom, onNext, onPrev }: To
 
 /**
  * Déplacement à la souris quand le livre est zoomé (ordinateur).
- * Un calque transparent couvre la scène : StPageFlip ne reçoit plus les
+ * Un calque transparent couvre la scène : le livre ne reçoit plus les
  * clics (pas de page tournée par erreur), et on bloque la propagation des
  * mouvements jusqu'à `window` (pas de coin replié pendant le déplacement).
  */

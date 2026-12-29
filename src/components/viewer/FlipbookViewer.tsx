@@ -151,7 +151,7 @@ export default function FlipbookViewer({ catalog }: { catalog: ViewerCatalog }) 
     [isZoomed, resetZoom, bookGoTo],
   );
 
-  useTouchGestures({ enabled: touchMode, stageRef, zoom, onNext: next, onPrev: prev });
+  useTouchGestures({ enabled: touchMode, stageRef, zoom, book, onNext: next, onPrev: prev });
   usePanOverlay(overlayRef, zoom, !touchMode && isZoomed);
 
   /* ---------- Toast ---------- */
@@ -266,7 +266,7 @@ export default function FlipbookViewer({ catalog }: { catalog: ViewerCatalog }) 
 
   /* ---------- Rendu ---------- */
 
-  const label = pageLabel(book.current, pageCount, mode);
+  const label = pageLabel(displayIndex, pageCount, mode);
   const announce =
     label.includes("–") ? `Pages ${label.replace("–", " et ")} sur ${pageCount}` : `Page ${label} sur ${pageCount}`;
 
@@ -352,9 +352,9 @@ export default function FlipbookViewer({ catalog }: { catalog: ViewerCatalog }) 
       <BottomBar
         label={label}
         pageCount={pageCount}
-        sliderValue={book.current + 1}
-        canPrev={book.ready && book.current > 0}
-        canNext={book.ready && book.current < spreadStart(pageCount - 1, pageCount, mode)}
+        sliderValue={displayIndex + 1}
+        canPrev={book.ready && displayIndex > 0}
+        canNext={book.ready && displayIndex < spreadStart(pageCount - 1, pageCount, mode)}
         ready={book.ready}
         zoomPercent={Math.round(scale * 100)}
         canZoomIn={scale < maxScale - 0.001}

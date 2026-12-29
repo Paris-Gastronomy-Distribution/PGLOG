@@ -1,9 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import type { PageFlip } from "page-flip";
-import { nextSpreadStart, prevSpreadStart, spreadStart, type BookLayout } from "./layout";
-import { loadSmoothly } from "./smoothFlip";
+import type { BookEngine } from "./bookEngine";
+import { spreadStart, type BookLayout } from "./layout";
 
 /**
  * Pages haute définition voulues :
@@ -18,18 +17,16 @@ const EAGER_PAGES = 4;
 /** Fenêtre de préchargement autour de la page courante. */
 const PRELOAD_BEHIND = 2;
 const PRELOAD_AHEAD = 6;
-/** Durée d'un tour de page, en ms : identique à --v-flip dans viewer.css. */
-const FLIP_DURATION = 800;
 
 interface Options {
-  /** Élément géré par React dans lequel le conteneur StPageFlip est inséré. */
+  /** Élément géré par React dans lequel le livre est inséré. */
   hostRef: RefObject<HTMLDivElement | null>;
   pages: string[];
   /** Pages haute définition (même ordre), ou null. */
   hdPages: string[] | null;
   hd: HdMode;
   layout: BookLayout | null;
-  /** Écran tactile : gestes gérés par le viewer, pas par StPageFlip. */
+  /** Écran tactile : gestes gérés par le viewer (useGestures), pas par le livre. */
   touchMode: boolean;
   title: string;
 }
@@ -142,26 +139,10 @@ function downgradePage(page: HTMLElement | undefined) {
   if (state === "loaded" && img && page.dataset.src) img.src = page.dataset.src;
 }
 
-/**
- * Neutralise une instance détruite : StPageFlip 2.0.7 oublie son écouteur
- * `resize` dans destroy(), qui continuerait d'écrire dans les pages réutilisées.
- */
-function teardown(pf: PageFlip) {
-  const ui = pf.getUI() as unknown as { onResize?: () => void } | undefined;
-  try {
-    pf.destroy();
-  } catch {
-    // instance partiellement initialisée : rien à faire
-  }
-  if (ui?.onResize) window.removeEventListener("resize", ui.onResize);
-}
-
 function sizeContainer(el: HTMLElement, layout: BookLayout) {
   const cols = layout.mode === "double" ? 2 : 1;
   el.style.width = `${layout.pageW * cols}px`;
   el.style.height = `${layout.pageH}px`;
-  el.style.minWidth = "0";
-  el.style.minHeight = "0";
 }
 
 /* ---------- Hook ---------- */
@@ -175,15 +156,17 @@ export function useFlipbook({ hostRef, pages, hdPages, hd, layout, touchMode, ti
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
-  const pfRef = useRef<PageFlip | null>(null);
+  const engineRef = useRef<BookEngine | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const pageElsRef = useRef<HTMLElement[] | null>(null);
   const currentRef = useRef(0);
-  const pendingTargetRef = useRef<number | null>(null);
   const layoutRef = useRef(layout);
+  /** Images des pages en mouvement : HD seulement si l'écran le demande à 100 %. */
+  const imagesRef = useRef(pages);
 
   useLayoutEffect(() => {
     layoutRef.current = layout;
+    imagesRef.current = (hd === "screen" && hdPages) || pages;
   });
 
   const getPageEls = useCallback(() => {
@@ -206,14 +189,12 @@ export function useFlipbook({ hostRef, pages, hdPages, hd, layout, touchMode, ti
 
   const mode = layout?.mode ?? null;
 
-  // Création / re-création de l'instance StPageFlip (au montage et au changement de mode).
+  // Création / re-création du livre (au montage et au changement de mode).
   useEffect(() => {
     const host = hostRef.current;
     if (!mode || !host) return;
 
     let disposed = false;
-    let pf: PageFlip | null = null;
-    let stopDrawing = () => {};
     const container = document.createElement("div");
     container.className = `fb-book fb-book--${mode}`;
     host.appendChild(container);
@@ -221,71 +202,36 @@ export function useFlipbook({ hostRef, pages, hdPages, hd, layout, touchMode, ti
     setReady(false);
     setError(null);
 
-    import("page-flip")
-      .then(({ PageFlip }) => {
+    import("./bookEngine")
+      .then(({ BookEngine }) => {
         const L = layoutRef.current;
         if (disposed || !L) return;
         sizeContainer(container, L);
-
-        const els = getPageEls();
-        for (const el of els) {
-          el.className = "fb-page";
-          el.style.cssText = "";
-        }
-
         const start = Math.min(Math.max(currentRef.current, 0), pageCount - 1);
-        pf = new PageFlip(container, {
-          width: L.pageW,
-          height: L.pageH,
-          size: "fixed",
-          autoSize: false,
-          usePortrait: L.mode === "single",
-          showCover: true,
-          startPage: start,
-          drawShadow: true,
-          maxShadowOpacity: 0.5,
-          flippingTime: FLIP_DURATION,
-          mobileScrollSupport: false,
-          useMouseEvents: !touchMode,
-          showPageCorners: !touchMode,
-          clickEventForward: true,
-          swipeDistance: 30,
-        });
-
-        pf.on("flip", (e) => {
-          currentRef.current = e.data;
-          pendingTargetRef.current = null;
-          setCurrent(e.data);
-          setTarget(null);
-          loadAround(e.data);
-        });
-
-        pf.on("changeState", (e) => {
-          if (e.data === "flipping" && pf) {
-            const cur = currentRef.current;
-            const forward = pf.getRender().getDirection() === 0;
-            const t =
-              pendingTargetRef.current ??
-              (forward ? nextSpreadStart(cur, pageCount, L.mode) : prevSpreadStart(cur, L.mode));
-            setTarget(t);
-            loadAround(t);
-          } else if (e.data === "read") {
-            pendingTargetRef.current = null;
+        engineRef.current = new BookEngine({
+          container,
+          pages: getPageEls(),
+          mode: L.mode,
+          pageW: L.pageW,
+          pageH: L.pageH,
+          start,
+          mouse: !touchMode,
+          still: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+          imageUrl: (i) => imagesRef.current[i],
+          onTarget: (index) => {
+            setTarget(index);
+            loadAround(index);
+          },
+          onSettle: (index) => {
+            currentRef.current = index;
+            setCurrent(index);
             setTarget(null);
-          }
+            loadAround(index);
+          },
         });
-
-        pf.on("init", () => {
-          if (!disposed) setReady(true);
-        });
-
-        const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        stopDrawing = loadSmoothly(pf, els, still ? 1 : FLIP_DURATION);
-        sizeContainer(container, L); // StPageFlip impose min-width/min-height : on les neutralise.
-        pfRef.current = pf;
-
         loadRange(0, EAGER_PAGES - 1);
         loadAround(start);
+        setReady(true);
       })
       .catch((err: unknown) => {
         console.error(err);
@@ -294,10 +240,10 @@ export function useFlipbook({ hostRef, pages, hdPages, hd, layout, touchMode, ti
 
     return () => {
       disposed = true;
-      pfRef.current = null;
+      engineRef.current?.destroy();
+      engineRef.current = null;
       containerRef.current = null;
-      stopDrawing();
-      if (pf) teardown(pf);
+      setTarget(null);
       container.remove();
     };
   }, [mode, touchMode, attempt, hostRef, pageCount, getPageEls, loadRange, loadAround]);
@@ -306,24 +252,17 @@ export function useFlipbook({ hostRef, pages, hdPages, hd, layout, touchMode, ti
   const pageW = layout?.pageW;
   const pageH = layout?.pageH;
   useEffect(() => {
-    const pf = pfRef.current;
     const container = containerRef.current;
     const L = layoutRef.current;
-    if (!pf || !container || !L || !pageW || !pageH) return;
-
-    const s = pf.getSettings();
-    if (s.width === pageW && s.height === pageH) return;
-    Object.assign(s, {
-      width: pageW,
-      height: pageH,
-      minWidth: pageW,
-      maxWidth: pageW,
-      minHeight: pageH,
-      maxHeight: pageH,
-    });
+    if (!container || !L || !pageW || !pageH) return;
     sizeContainer(container, L);
-    pf.update();
-  }, [pageW, pageH, ready]);
+    engineRef.current?.resize(pageW, pageH);
+  }, [pageW, pageH]);
+
+  const screenHd = hd === "screen";
+  useEffect(() => {
+    engineRef.current?.refreshImages();
+  }, [screenHd]);
 
   // Haute définition seulement là où elle se voit : moins de données et de mémoire.
   useEffect(() => {
@@ -343,47 +282,18 @@ export function useFlipbook({ hostRef, pages, hdPages, hd, layout, touchMode, ti
 
   /* ---------- API ---------- */
 
-  const next = useCallback(
-    (corner?: "top" | "bottom") => {
-      const pf = pfRef.current;
-      if (!pf || currentRef.current >= pageCount - 1) return;
-      pf.flipNext(corner === "top" ? "top" : "bottom");
-    },
-    [pageCount],
+  const next = useCallback((corner?: "top" | "bottom") => engineRef.current?.next(corner), []);
+  const prev = useCallback((corner?: "top" | "bottom") => engineRef.current?.prev(corner), []);
+  const goTo = useCallback((index: number) => engineRef.current?.goTo(index), []);
+  /** Active/désactive la souris sur les pages (désactivée pendant le zoom). */
+  const setInteractive = useCallback((value: boolean) => engineRef.current?.setInteractive(value), []);
+  /** Page tenue au doigt (voir useGestures). */
+  const startDrag = useCallback(
+    (forward: boolean, x: number, y: number) => engineRef.current?.startDrag(forward, x, y) ?? false,
+    [],
   );
-
-  const prev = useCallback((corner?: "top" | "bottom") => {
-    const pf = pfRef.current;
-    if (!pf || currentRef.current <= 0) return;
-    pf.flipPrev(corner === "top" ? "top" : "bottom");
-  }, []);
-
-  const goTo = useCallback(
-    (index: number) => {
-      const pf = pfRef.current;
-      const L = layoutRef.current;
-      if (!pf || !L) return;
-      const i = Math.min(Math.max(index, 0), pageCount - 1);
-      const targetStart = spreadStart(i, pageCount, L.mode);
-      if (targetStart === spreadStart(currentRef.current, pageCount, L.mode)) return;
-      loadAround(targetStart);
-      pendingTargetRef.current = targetStart;
-      pf.flip(i, "bottom");
-    },
-    [pageCount, loadAround],
-  );
-
-  /** Active/désactive les interactions souris de StPageFlip (désactivées pendant le zoom). */
-  const setInteractive = useCallback(
-    (interactive: boolean) => {
-      const pf = pfRef.current;
-      if (!pf) return;
-      const s = pf.getSettings();
-      s.showPageCorners = interactive && !touchMode;
-      s.disableFlipByClick = !interactive;
-    },
-    [touchMode],
-  );
+  const moveDrag = useCallback((x: number) => engineRef.current?.moveDrag(x), []);
+  const endDrag = useCallback((cancel?: boolean) => engineRef.current?.endDrag(cancel), []);
 
   const retry = useCallback(() => setAttempt((a) => a + 1), []);
 
@@ -398,6 +308,9 @@ export function useFlipbook({ hostRef, pages, hdPages, hd, layout, touchMode, ti
     goTo,
     preload: loadAround,
     setInteractive,
+    startDrag,
+    moveDrag,
+    endDrag,
     retry,
   };
 }
