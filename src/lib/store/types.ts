@@ -3,7 +3,8 @@ import type { CatalogRow } from "../types";
 /** Où envoyer un fichier depuis le navigateur de l'admin. */
 export type UploadTarget =
   | { path: string; kind: "supabase"; token: string }
-  | { path: string; kind: "local"; url: string };
+  /** Simple PUT : Cloudflare R2 (URL signée) ou stockage local. */
+  | { path: string; kind: "put"; url: string };
 
 /** `is_active` est omis : la base le met à true par défaut. */
 export type NewCatalog = Omit<CatalogRow, "id" | "created_at" | "is_active">;

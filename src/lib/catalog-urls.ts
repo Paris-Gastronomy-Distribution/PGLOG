@@ -58,6 +58,16 @@ export function storagePublicUrl(path: string): string {
   return `${base}/storage/v1/object/public/${STORAGE_BUCKET}/${path}`;
 }
 
+const isSupabaseFile = (url: string) => /\/storage\/v1\/object\/public\//.test(url);
+
+/**
+ * URL d'un fichier d'un catalogue publié. Un catalogue antérieur à Cloudflare
+ * R2 (miniature sur Supabase) garde tous ses fichiers sur Supabase.
+ */
+export function catalogFileUrl(coverUrl: string | null, path: string, publicUrl: (path: string) => string): string {
+  return coverUrl && isSupabaseFile(coverUrl) ? storagePublicUrl(path) : publicUrl(path);
+}
+
 /** Ajoute un paramètre de version pour invalider les caches si un slug est réutilisé. */
 export function withVersion(url: string, version: string | number): string {
   return `${url}${url.includes("?") ? "&" : "?"}v=${version}`;
@@ -74,15 +84,18 @@ export function withPdfParts(pdfUrl: string, parts: number): string {
 /** URLs à télécharger pour obtenir le PDF : une seule, ou une par morceau, dans l'ordre. */
 export function pdfDownloadUrls(pdfUrl: string, slug: string): string[] {
   const parts = Number(/[?&]parts=(\d+)/.exec(pdfUrl)?.[1] ?? 1);
-  if (parts <= 1) return [pdfDownloadUrl(pdfUrl, slug)];
+  // Le relais Cloudflare rassemble lui-même les morceaux : un seul lien suffit.
+  const joined = !isSupabaseFile(pdfUrl) && !pdfUrl.includes("/api/dev-storage/");
+  if (parts <= 1 || joined) return [pdfDownloadUrl(pdfUrl, slug)];
   return Array.from({ length: parts }, (_, i) => pdfUrl.replace(/\.pdf(?=\?)/, `.part-${i + 1}.pdf`));
 }
 
 /**
  * URL qui force le téléchargement avec un nom de fichier propre.
- * Supabase Storage accepte `?download=<nom>` (en-tête Content-Disposition).
+ * Supabase Storage et le relais Cloudflare acceptent `?download=<nom>`
+ * (en-tête Content-Disposition).
  */
 export function pdfDownloadUrl(pdfUrl: string, slug: string): string {
-  if (!/\/storage\/v1\/object\/public\//.test(pdfUrl)) return pdfUrl;
+  if (pdfUrl.includes("/api/dev-storage/")) return pdfUrl;
   return `${pdfUrl}${pdfUrl.includes("?") ? "&" : "?"}download=${encodeURIComponent(`${slug}.pdf`)}`;
 }

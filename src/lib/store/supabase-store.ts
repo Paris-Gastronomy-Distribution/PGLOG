@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { STORAGE_BUCKET, storagePublicUrl } from "../catalog-urls";
 import { isNetworkError } from "../supabase/timeout-fetch";
 import type { CatalogRow } from "../types";
+import type { R2Files } from "./r2";
 import { StoreError, type CatalogPatch, type CatalogStore, type NewCatalog, type UploadTarget } from "./types";
 
 /**
@@ -24,7 +25,11 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
   return out;
 }
 
-export function createSupabaseStore(db: SupabaseClient): CatalogStore {
+/**
+ * Fiches dans Supabase. Fichiers dans Cloudflare R2 si `r2` est fourni, sinon
+ * dans Supabase Storage. Les catalogues publiés avant R2 restent sur Supabase.
+ */
+export function createSupabaseStore(db: SupabaseClient, r2: R2Files | null): CatalogStore {
   const bucket = () => db.storage.from(STORAGE_BUCKET);
 
   const fail = (what: string, message: string): never => {
@@ -51,6 +56,9 @@ export function createSupabaseStore(db: SupabaseClient): CatalogStore {
     for (let i = 0; i < paths.length; i += 500) {
       const { error } = await bucket().remove(paths.slice(i, i + 500));
       if (error) fail("Suppression des fichiers impossible", error.message);
+    }
+    if (r2) {
+      await r2.purge(slug).catch((err) => fail("Suppression des fichiers impossible", err instanceof Error ? err.message : String(err)));
     }
   }
 
@@ -112,6 +120,7 @@ export function createSupabaseStore(db: SupabaseClient): CatalogStore {
     purgeFiles,
 
     async createUploadTargets(paths) {
+      if (r2) return paths.map((path) => ({ path, kind: "put", url: r2.uploadUrl(path) }));
       return mapLimit(paths, 8, async (path): Promise<UploadTarget> => {
         const { data, error } = await bucket().createSignedUploadUrl(path, { upsert: true });
         if (error || !data) return fail("Préparation de l'envoi impossible", error?.message ?? path);
@@ -119,6 +128,6 @@ export function createSupabaseStore(db: SupabaseClient): CatalogStore {
       });
     },
 
-    publicUrl: storagePublicUrl,
+    publicUrl: r2 ? r2.publicUrl : storagePublicUrl,
   };
 }

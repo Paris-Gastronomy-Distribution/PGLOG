@@ -2,6 +2,7 @@ import "server-only";
 import { isHosted } from "../site";
 import { getSupabaseAdmin } from "../supabase/server";
 import { createLocalStore } from "./local-store";
+import { getR2Files } from "./r2";
 import { createSupabaseStore } from "./supabase-store";
 import type { CatalogStore } from "./types";
 
@@ -31,7 +32,7 @@ export function getStore(): CatalogStore | null {
   const status = getBackendStatus();
   if (status.kind === "supabase") {
     const db = getSupabaseAdmin();
-    cached = db ? createSupabaseStore(db) : null;
+    cached = db ? createSupabaseStore(db, getR2Files()) : null;
   } else if (status.kind === "local") {
     cached = createLocalStore();
   }

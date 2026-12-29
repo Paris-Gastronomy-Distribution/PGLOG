@@ -207,7 +207,7 @@ async function uploadFile(target: UploadTarget | undefined, body: Blob, contentT
           .uploadToSignedUrl(target.path, target.token, body, { contentType, upsert: true, cacheControl: "604800" });
         if (error) throw error;
       } else {
-        const res = await fetch(target.url, { method: "PUT", body, headers: { "content-type": contentType } });
+        const res = await fetch(target.url, { method: "PUT", body, headers: { "content-type": contentType }, signal: AbortSignal.timeout(300_000) });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
       }
     });

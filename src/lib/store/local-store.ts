@@ -89,7 +89,7 @@ export function createLocalStore(): CatalogStore {
     purgeFiles,
 
     async createUploadTargets(paths) {
-      return paths.map((p) => ({ path: p, kind: "local" as const, url: `/api/dev-storage/${p}` }));
+      return paths.map((p) => ({ path: p, kind: "put" as const, url: `/api/dev-storage/${p}` }));
     },
 
     publicUrl(p) {

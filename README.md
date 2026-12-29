@@ -165,10 +165,23 @@ Exemple avec `catalogues.mondomaine.fr`. Un sous-domaine est recommandé : il ne
 | Supabase Storage | 1 Go de stockage | Un catalogue de 24 pages occupe environ 30 à 45 Mo (pages normales + pages HD), plus son PDF d'origine s'il est téléchargeable (souvent 5 à 20 Mo, 100 Mo au maximum). Soit une vingtaine de catalogues en ligne en même temps. Supprimez les anciens catalogues pour libérer de la place. |
 | Supabase Storage | 50 Mo max par fichier | Un PDF plus lourd (jusqu'à 100 Mo) est stocké en morceaux de 25 Mo, rassemblés automatiquement quand le client clique sur *Télécharger*. |
 | Supabase egress | 5 Go/mois | ~500 lectures complètes d'un catalogue de 24 pages (≈ 10 Mo chacune). Le chargement progressif ne télécharge que les pages réellement feuilletées, et les pages HD seulement au zoom ou sur grand écran Retina. Chaque téléchargement du PDF compte aussi. |
+| Cloudflare R2 | 10 Go de stockage, trafic non facturé | Remplace les trois limites Supabase Storage ci-dessus pour les catalogues publiés après son activation : environ 70 catalogues avec un PDF de 100 Mo, ou 200 avec un PDF plus léger. **Au-delà de 10 Go, Cloudflare facture** environ 0,02 $ par Go et par mois. |
+| Cloudflare Workers | 100 000 requêtes/jour | Une requête par page affichée ou PDF téléchargé. |
 | Supabase | **Pause après 7 jours sans activité** | La fonction planifiée Netlify quotidienne (`netlify/functions/keepalive.mts`, qui appelle `/api/keepalive`) interroge la base pour éviter la pause. Si le projet est quand même en pause : dashboard Supabase → *Restore project*. |
-| Netlify Free | 300 crédits/mois | Un déploiement en production coûte 15 crédits. Le trafic et les fonctions en consomment aussi, mais peu : les images sont servies par Supabase. Suivez la jauge dans le tableau de bord de l'équipe Netlify. Si les crédits du mois sont épuisés, Netlify met les projets en pause jusqu'au mois suivant. |
+| Netlify Free | 300 crédits/mois | Un déploiement en production coûte 15 crédits. Le trafic et les fonctions en consomment aussi, mais peu : les images sont servies par Cloudflare ou Supabase. Suivez la jauge dans le tableau de bord de l'équipe Netlify. Si les crédits du mois sont épuisés, Netlify met les projets en pause jusqu'au mois suivant. |
 
 ✅ **Usage commercial** : l'offre Free de Netlify l'autorise. Ce n'est pas le cas du plan Hobby de Vercel, réservé à un usage personnel, d'où le changement d'hébergeur en novembre 2026.
+
+### Stockage Cloudflare R2
+
+Les fiches restent dans Supabase, les fichiers vont sur R2 à travers un petit relais (`cloudflare/worker.mjs`), sans nom de domaine à acheter. Les catalogues publiés avant l'activation restent sur Supabase et continuent de fonctionner.
+
+1. Créez un compte Cloudflare, puis activez **R2** (carte bancaire demandée).
+2. Dans le dossier `cloudflare/` : `npx wrangler login`, puis `npx wrangler r2 bucket create pgd-catalogues`, puis `npx wrangler deploy`. Notez l'adresse `https://….workers.dev` affichée.
+3. Générez une chaîne aléatoire et enregistrez-la dans le relais : `npx wrangler secret put SIGNING_SECRET`.
+4. Sur Netlify, ajoutez `R2_PUBLIC_URL` (l'adresse) et `R2_SIGNING_SECRET` (la même chaîne), puis redéployez.
+
+Ne supprimez pas ces variables ensuite : les catalogues stockés sur R2 en dépendent.
 
 ## 10. Durée des liens et envoi par e-mail (Outlook)
 

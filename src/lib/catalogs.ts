@@ -1,6 +1,6 @@
 import "server-only";
 import { cache } from "react";
-import { FALLBACK_PAGE_SIZE, isValidSlug, ogImagePath, pageHdPath, pagePath, pdfDownloadUrls, withVersion } from "./catalog-urls";
+import { catalogFileUrl, FALLBACK_PAGE_SIZE, isValidSlug, ogImagePath, pageHdPath, pagePath, pdfDownloadUrls, withVersion } from "./catalog-urls";
 import { DEMO_CATALOG, DEMO_SLUG } from "./demo-catalog";
 import { getSiteUrl } from "./site";
 import { getBackendStatus, getStore } from "./store";
@@ -19,7 +19,7 @@ function pageRatio(row: CatalogRow): number {
 /** URLs publiques des pages, dans l'ordre. */
 function pageUrls(row: CatalogRow, store: CatalogStore, path: (slug: string, n: number) => string): string[] {
   const version = fileVersion(row);
-  return Array.from({ length: row.page_count }, (_, i) => withVersion(store.publicUrl(path(row.slug, i + 1)), version));
+  return Array.from({ length: row.page_count }, (_, i) => withVersion(catalogFileUrl(row.cover_url, path(row.slug, i + 1), store.publicUrl), version));
 }
 
 function toViewerCatalog(row: CatalogRow, store: CatalogStore): ViewerCatalog {
@@ -35,7 +35,7 @@ function toViewerCatalog(row: CatalogRow, store: CatalogStore): ViewerCatalog {
     pages: pageUrls(row, store, pagePath),
     hdPages: hdWidth ? pageUrls(row, store, pageHdPath) : null,
     hdWidth,
-    ogImage: withVersion(store.publicUrl(ogImagePath(row.slug)), fileVersion(row)),
+    ogImage: withVersion(catalogFileUrl(row.cover_url, ogImagePath(row.slug), store.publicUrl), fileVersion(row)),
     download:
       row.allow_download && row.pdf_url
         ? { urls: pdfDownloadUrls(row.pdf_url, row.slug), fileName: `${row.slug}.pdf` }
