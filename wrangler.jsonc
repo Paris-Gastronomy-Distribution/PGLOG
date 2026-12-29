@@ -1,0 +1,25 @@
+{
+  // Site des catalogues sur Cloudflare. Mise en ligne : npm run deploy (voir README).
+  // Le relais des fichiers a sa propre configuration : cloudflare/fichiers.wrangler.jsonc.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "www",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "vars": {
+    "CLOUDFLARE_SITE": "1",
+    "R2_PUBLIC_URL": "https://fichiers.pgd-catalogues.workers.dev"
+  },
+  // Secrets, jamais écrits ici : ADMIN_PASSWORD (npm run password) et R2_SIGNING_SECRET.
+  "d1_databases": [
+    { "binding": "DB", "database_name": "pgd-catalogues", "database_id": "1539f098-ab6a-44c9-b723-644d2d10134b" },
+    { "binding": "NEXT_TAG_CACHE_D1", "database_name": "pgd-catalogues", "database_id": "1539f098-ab6a-44c9-b723-644d2d10134b" }
+  ],
+  "r2_buckets": [
+    { "binding": "FILES", "bucket_name": "pgd-catalogues" },
+    { "binding": "NEXT_INC_CACHE_R2_BUCKET", "bucket_name": "pgd-cache" }
+  ]
+}

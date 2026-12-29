@@ -1,4 +1,4 @@
-/** Ligne de la table `catalogs` (voir supabase/schema.sql). */
+/** Ligne de la table `catalogs` (voir cloudflare/schema.sql). */
 export interface CatalogRow {
   id: string;
   slug: string;

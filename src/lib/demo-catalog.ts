@@ -1,9 +1,9 @@
 import type { ViewerCatalog } from "./types";
 
 /**
- * Catalogue de démonstration servi sur /c/demo, sans Supabase.
+ * Catalogue de démonstration servi sur /c/demo.
  * Fichiers générés par `node scripts/generate-demo.mjs` dans public/demo/.
- * Visible tant que Supabase n'est pas configuré (ou si ENABLE_DEMO=true) :
+ * Visible sur votre ordinateur (ou si ENABLE_DEMO=true) :
  * voir getViewerCatalog() dans catalogs.ts.
  */
 export const DEMO_SLUG = "demo";

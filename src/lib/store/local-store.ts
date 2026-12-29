@@ -6,10 +6,10 @@ import type { CatalogRow } from "../types";
 import { StoreError, type CatalogPatch, type CatalogStore, type NewCatalog } from "./types";
 
 /**
- * Stockage LOCAL (sur votre ordinateur, tant que Supabase n'est pas configuré) :
+ * Stockage LOCAL (sur votre ordinateur, npm run dev) :
  *   .local-data/catalogs.json   les fiches
  *   .local-data/storage/{slug}/ les fichiers, servis par /api/dev-storage/
- * Jamais utilisé sur Vercel (voir store/index.ts).
+ * Jamais utilisé en ligne (voir store/index.ts).
  */
 const LOCAL_ROOT = path.join(process.cwd(), ".local-data");
 const LOCAL_STORAGE_DIR = path.join(LOCAL_ROOT, "storage");
@@ -89,7 +89,7 @@ export function createLocalStore(): CatalogStore {
     purgeFiles,
 
     async createUploadTargets(paths) {
-      return paths.map((p) => ({ path: p, kind: "put" as const, url: `/api/dev-storage/${p}` }));
+      return paths.map((p) => ({ path: p, url: `/api/dev-storage/${p}` }));
     },
 
     publicUrl(p) {

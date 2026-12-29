@@ -6,7 +6,7 @@ const nextConfig: NextConfig = {
 
   experimental: {
     // Mode local seulement (/api/dev-storage) : sans ce réglage, Next tronque à
-    // 10 Mo les fichiers envoyés. En ligne, ils partent directement à Supabase.
+    // 10 Mo les fichiers envoyés. En ligne, ils partent directement à Cloudflare R2.
     middlewareClientMaxBodySize: "52mb",
   },
 

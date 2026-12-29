@@ -3,16 +3,14 @@ import { redirect } from "next/navigation";
 import { logoutAction } from "@/app/admin/actions";
 import { LogoutIcon } from "@/components/admin/icons";
 import { BrandLogo } from "@/components/BrandLogo";
-import { cardClass } from "@/components/admin/styles";
 import { isAdmin } from "@/lib/admin-session";
-import { getBackendStatus } from "@/lib/store";
+import { isHosted } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminAppLayout({ children }: { children: React.ReactNode }) {
   // Le middleware protège déjà /admin : double vérification côté serveur.
   if (!(await isAdmin())) redirect("/admin/login");
-  const backend = getBackendStatus();
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -35,28 +33,15 @@ export default async function AdminAppLayout({ children }: { children: React.Rea
         </div>
       </header>
 
-      {backend.kind === "local" && (
+      {!isHosted() && (
         <div className="border-b border-brand/15 bg-brand-soft px-4 py-2.5 text-center text-[13px] text-navy">
-          <strong className="font-semibold">Mode local</strong> · Supabase n&apos;est pas encore configuré : les catalogues sont enregistrés sur cet ordinateur (dossier{" "}
+          <strong className="font-semibold">Mode local</strong> · les catalogues sont enregistrés sur cet ordinateur (dossier{" "}
           <code className="rounded bg-white px-1">.local-data</code>) et ne seront pas en ligne.
         </div>
       )}
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
-        {backend.kind === "missing" ? (
-          <div className={`${cardClass} mx-auto max-w-lg p-6`}>
-            <h1 className="text-lg font-bold text-navy">Configuration Supabase requise</h1>
-            <p className="mt-2 text-[14px] text-slate">Ajoutez ces variables dans Netlify → Project configuration → Environment variables, puis redéployez :</p>
-            <ul className="mt-3 space-y-1 font-mono text-[13px] text-navy">
-              {backend.missing.map((name) => (
-                <li key={name}>· {name}</li>
-              ))}
-            </ul>
-            <p className="mt-4 text-[13px] text-slate">Le README (étapes 2 à 6) détaille où trouver chaque valeur.</p>
-          </div>
-        ) : (
-          children
-        )}
+        {children}
       </main>
     </div>
   );

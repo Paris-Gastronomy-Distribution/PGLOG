@@ -37,12 +37,6 @@ function failure(err: unknown): { ok: false; error: string } {
   return { ok: false, error: "Une erreur inattendue est survenue. Réessayez dans un instant." };
 }
 
-function requireStore(): CatalogStore {
-  const store = getStore();
-  if (!store) throw new StoreError("Le stockage n'est pas configuré : renseignez les variables Supabase.");
-  return store;
-}
-
 function checkSlug(slug: string) {
   const issue = slugIssue(slug);
   if (issue === "empty") throw new InputError("Indiquez la fin du lien.");
@@ -117,7 +111,7 @@ export async function checkSlugAction(slug: string): Promise<ActionResult<{ avai
   try {
     await requireAdmin();
     checkSlug(slug);
-    return { ok: true, data: { available: !(await requireStore().slugExists(slug)) } };
+    return { ok: true, data: { available: !(await getStore().slugExists(slug)) } };
   } catch (err) {
     return failure(err);
   }
@@ -130,7 +124,7 @@ export async function prepareUploadAction(input: {
 }): Promise<ActionResult<{ targets: UploadTarget[] }>> {
   try {
     await requireAdmin();
-    const store = requireStore();
+    const store = getStore();
     checkSlug(input.slug);
     if (!Number.isInteger(input.pageCount) || input.pageCount < 1) throw new InputError("Le PDF ne contient aucune page.");
     if (input.pageCount > MAX_PAGES) throw new InputError(`Le PDF dépasse ${MAX_PAGES} pages.`);
@@ -169,7 +163,7 @@ export interface FinalizeInput {
 export async function finalizeCatalogAction(input: FinalizeInput): Promise<ActionResult<{ url: string; slug: string }>> {
   try {
     await requireAdmin();
-    const store = requireStore();
+    const store = getStore();
     checkSlug(input.slug);
     checkTexts(input.title, input.description);
     if (!ACCENT.test(input.accentColor)) throw new InputError("Couleur d'accent invalide.");
@@ -203,7 +197,7 @@ export async function abortUploadAction(slug: string): Promise<ActionResult> {
   try {
     await requireAdmin();
     checkSlug(slug);
-    const store = requireStore();
+    const store = getStore();
     if (!(await store.slugExists(slug))) await store.purgeFiles(slug);
     return { ok: true, data: null };
   } catch (err) {
@@ -224,7 +218,7 @@ export async function updateCatalogAction(input: {
 }): Promise<ActionResult<AdminCatalog>> {
   try {
     await requireAdmin();
-    const store = requireStore();
+    const store = getStore();
     checkTexts(input.title, input.description);
     if (!ACCENT.test(input.accentColor)) throw new InputError("Couleur d'accent invalide.");
 
@@ -256,7 +250,7 @@ export async function preparePdfAction(
 ): Promise<ActionResult<{ slug: string; targets: UploadTarget[]; pageCount: number }>> {
   try {
     await requireAdmin();
-    const store = requireStore();
+    const store = getStore();
     const row = await requireCatalog(store, id);
     const targets = await store.createUploadTargets(pdfUploadPaths(row.slug));
     return { ok: true, data: { slug: row.slug, targets, pageCount: row.page_count } };
@@ -269,7 +263,7 @@ export async function preparePdfAction(
 export async function setCatalogActiveAction(id: string, active: boolean): Promise<ActionResult<AdminCatalog>> {
   try {
     await requireAdmin();
-    const row = await requireStore().update(id, { is_active: active });
+    const row = await getStore().update(id, { is_active: active });
     revalidateCatalog(row.slug);
     return { ok: true, data: toAdminCatalog(row) };
   } catch (err) {
@@ -280,7 +274,7 @@ export async function setCatalogActiveAction(id: string, active: boolean): Promi
 export async function deleteCatalogAction(id: string): Promise<ActionResult> {
   try {
     await requireAdmin();
-    const removed = await requireStore().remove(id);
+    const removed = await getStore().remove(id);
     if (removed) revalidateCatalog(removed.slug);
     return { ok: true, data: null };
   } catch (err) {

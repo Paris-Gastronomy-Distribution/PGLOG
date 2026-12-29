@@ -1,12 +1,12 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { isAdmin } from "@/lib/admin-session";
-import { getBackendStatus } from "@/lib/store";
+import { isHosted } from "@/lib/site";
 import { localFilePath } from "@/lib/store/local-store";
 
 /**
- * Stockage de fichiers du MODE LOCAL (sur votre ordinateur, sans Supabase).
- * Désactivé dès que Supabase est configuré, et toujours sur Vercel.
+ * Stockage de fichiers du MODE LOCAL (sur votre ordinateur).
+ * Toujours désactivé en ligne.
  */
 
 const TYPES: Record<string, string> = {
@@ -19,7 +19,7 @@ const MAX_BYTES = 52 * 1024 * 1024;
 type Ctx = { params: Promise<{ path: string[] }> };
 
 function enabled() {
-  return getBackendStatus().kind === "local";
+  return !isHosted();
 }
 
 async function resolve(ctx: Ctx) {

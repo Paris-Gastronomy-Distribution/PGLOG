@@ -18,11 +18,9 @@ import {
   PDF_PART_BYTES,
   pdfPartPath,
   pdfPath,
-  STORAGE_BUCKET,
 } from "@/lib/catalog-urls";
 import { prepareOriginalPdf } from "@/lib/original-pdf";
 import type { UploadTarget } from "@/lib/store/types";
-import { getBrowserSupabase } from "@/lib/supabase/browser";
 
 /**
  * Conversion PDF → images, ENTIÈREMENT dans le navigateur de l'admin.
@@ -201,15 +199,8 @@ async function uploadFile(target: UploadTarget | undefined, body: Blob, contentT
   if (!target) throw new PublishError(`Destination d'envoi manquante (${label}).`);
   try {
     await withRetry(async () => {
-      if (target.kind === "supabase") {
-        const { error } = await getBrowserSupabase()
-          .storage.from(STORAGE_BUCKET)
-          .uploadToSignedUrl(target.path, target.token, body, { contentType, upsert: true, cacheControl: "604800" });
-        if (error) throw error;
-      } else {
-        const res = await fetch(target.url, { method: "PUT", body, headers: { "content-type": contentType }, signal: AbortSignal.timeout(300_000) });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      }
+      const res = await fetch(target.url, { method: "PUT", body, headers: { "content-type": contentType }, signal: AbortSignal.timeout(300_000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
     });
   } catch (err) {
     console.error(err);

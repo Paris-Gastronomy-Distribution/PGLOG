@@ -499,7 +499,7 @@ function SuccessView({
       <h1 className="mt-6 text-[26px] font-bold tracking-tight text-navy">{isLocal ? "Votre catalogue est prêt" : "Votre catalogue est en ligne"}</h1>
       <p className="mt-1.5 text-[15px] text-slate">
         {isLocal
-          ? "Mode local : ce lien ne fonctionne que sur cet ordinateur. Une fois Supabase configuré, il sera accessible à vos clients."
+          ? "Mode local : ce lien ne fonctionne que sur cet ordinateur. Publiez depuis le site en ligne pour l'envoyer à vos clients."
           : "Envoyez ce lien à vos clients : il ouvre le catalogue feuilletable."}
       </p>
 

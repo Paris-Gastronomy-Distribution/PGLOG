@@ -1,9 +1,9 @@
 import "server-only";
 import { cache } from "react";
-import { catalogFileUrl, FALLBACK_PAGE_SIZE, isValidSlug, ogImagePath, pageHdPath, pagePath, pdfDownloadUrls, withVersion } from "./catalog-urls";
+import { FALLBACK_PAGE_SIZE, isValidSlug, ogImagePath, pageHdPath, pagePath, pdfDownloadUrls, withVersion } from "./catalog-urls";
 import { DEMO_CATALOG, DEMO_SLUG } from "./demo-catalog";
-import { getSiteUrl } from "./site";
-import { getBackendStatus, getStore } from "./store";
+import { getSiteUrl, isHosted } from "./site";
+import { getStore } from "./store";
 import type { CatalogStore } from "./store/types";
 import { isActive, type CatalogRow, type ViewerCatalog } from "./types";
 
@@ -19,7 +19,7 @@ function pageRatio(row: CatalogRow): number {
 /** URLs publiques des pages, dans l'ordre. */
 function pageUrls(row: CatalogRow, store: CatalogStore, path: (slug: string, n: number) => string): string[] {
   const version = fileVersion(row);
-  return Array.from({ length: row.page_count }, (_, i) => withVersion(catalogFileUrl(row.cover_url, path(row.slug, i + 1), store.publicUrl), version));
+  return Array.from({ length: row.page_count }, (_, i) => withVersion(store.publicUrl(path(row.slug, i + 1)), version));
 }
 
 function toViewerCatalog(row: CatalogRow, store: CatalogStore): ViewerCatalog {
@@ -35,7 +35,7 @@ function toViewerCatalog(row: CatalogRow, store: CatalogStore): ViewerCatalog {
     pages: pageUrls(row, store, pagePath),
     hdPages: hdWidth ? pageUrls(row, store, pageHdPath) : null,
     hdWidth,
-    ogImage: withVersion(catalogFileUrl(row.cover_url, ogImagePath(row.slug), store.publicUrl), fileVersion(row)),
+    ogImage: withVersion(store.publicUrl(ogImagePath(row.slug)), fileVersion(row)),
     download:
       row.allow_download && row.pdf_url
         ? { urls: pdfDownloadUrls(row.pdf_url, row.slug), fileName: `${row.slug}.pdf` }
@@ -44,13 +44,13 @@ function toViewerCatalog(row: CatalogRow, store: CatalogStore): ViewerCatalog {
 }
 
 /**
- * La démo /c/demo reste visible tant que Supabase n'est pas branché (pour
- * avoir quelque chose à montrer), puis disparaît automatiquement pour
+ * La démo /c/demo reste visible sur votre ordinateur (pour
+ * avoir quelque chose à montrer), mais pas en ligne, pour
  * qu'aucun faux catalogue ne traîne sur votre domaine. ENABLE_DEMO=true
  * la force.
  */
 function isDemoEnabled(): boolean {
-  return process.env.ENABLE_DEMO === "true" || getBackendStatus().kind !== "supabase";
+  return process.env.ENABLE_DEMO === "true" || !isHosted();
 }
 
 export type CatalogLookup =
@@ -68,7 +68,6 @@ export const lookupCatalog = cache(async (slug: string): Promise<CatalogLookup> 
   if (slug === DEMO_SLUG) return isDemoEnabled() ? { status: "ok", catalog: DEMO_CATALOG } : { status: "missing" };
 
   const store = getStore();
-  if (!store) return { status: "missing" };
 
   const row = await store.getBySlug(slug);
   if (!row || row.page_count < 1) return { status: "missing" };

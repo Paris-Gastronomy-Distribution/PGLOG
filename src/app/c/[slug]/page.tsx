@@ -6,11 +6,11 @@ import FlipbookViewer from "@/components/viewer/FlipbookViewer";
 import { lookupCatalog } from "@/lib/catalogs";
 
 /**
- * Page mise en cache 5 minutes (ISR) : réponses instantanées et peu de
- * requêtes vers Supabase. L'admin invalide le cache à chaque modification
+ * Page gardée en cache sans limite de durée : réponses instantanées, et
+ * presque aucun calcul sur Cloudflare (voir open-next.config.ts). L'admin invalide le cache à chaque modification
  * d'un catalogue (revalidatePath).
  */
-export const revalidate = 300;
+export const revalidate = false;
 
 /** Liste vide : rien n'est pré-rendu au build, chaque catalogue est rendu puis mis en cache à sa première visite. */
 export function generateStaticParams(): { slug: string }[] {

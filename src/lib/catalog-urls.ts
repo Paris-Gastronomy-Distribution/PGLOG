@@ -1,9 +1,7 @@
 /**
- * Conventions de chemins du bucket Storage `catalogs`.
+ * Conventions de chemins du stockage des fichiers.
  * Partagé entre le viewer (lecture) et l'admin (upload).
  */
-
-export const STORAGE_BUCKET = "catalogs";
 
 /** Largeur des pages affichées par défaut (px) : nettes à 100 % sur la plupart des écrans. */
 export const PAGE_RENDER_WIDTH = 1600;
@@ -19,9 +17,9 @@ export const PAGE_HD_WIDTH = 3200;
 export const MAX_PDF_BYTES = 100 * 1024 * 1024;
 
 /**
- * Taille maximale d'UN fichier du stockage : plafond du plan gratuit Supabase,
- * impossible à relever. Un PDF plus lourd est envoyé en morceaux, rassemblés
- * par le lecteur au téléchargement.
+ * Taille maximale d'UN fichier envoyé (voir aussi MAX_BYTES dans
+ * cloudflare/worker.mjs). Un PDF plus lourd est envoyé en morceaux : un envoi
+ * interrompu ne reprend qu'un morceau, et le relais les sert en un seul fichier.
  */
 export const MAX_STORED_FILE_BYTES = 50 * 1024 * 1024;
 export const PDF_PART_BYTES = 25 * 1024 * 1024;
@@ -52,22 +50,6 @@ export const pdfUploadPaths = (slug: string) => [
   ...Array.from({ length: MAX_PDF_PARTS }, (_, i) => pdfPartPath(slug, i + 1)),
 ];
 
-/** URL publique d'un fichier du bucket. */
-export function storagePublicUrl(path: string): string {
-  const base = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, "");
-  return `${base}/storage/v1/object/public/${STORAGE_BUCKET}/${path}`;
-}
-
-const isSupabaseFile = (url: string) => /\/storage\/v1\/object\/public\//.test(url);
-
-/**
- * URL d'un fichier d'un catalogue publié. Un catalogue antérieur à Cloudflare
- * R2 (miniature sur Supabase) garde tous ses fichiers sur Supabase.
- */
-export function catalogFileUrl(coverUrl: string | null, path: string, publicUrl: (path: string) => string): string {
-  return coverUrl && isSupabaseFile(coverUrl) ? storagePublicUrl(path) : publicUrl(path);
-}
-
 /** Ajoute un paramètre de version pour invalider les caches si un slug est réutilisé. */
 export function withVersion(url: string, version: string | number): string {
   return `${url}${url.includes("?") ? "&" : "?"}v=${version}`;
@@ -85,14 +67,14 @@ export function withPdfParts(pdfUrl: string, parts: number): string {
 export function pdfDownloadUrls(pdfUrl: string, slug: string): string[] {
   const parts = Number(/[?&]parts=(\d+)/.exec(pdfUrl)?.[1] ?? 1);
   // Le relais Cloudflare rassemble lui-même les morceaux : un seul lien suffit.
-  const joined = !isSupabaseFile(pdfUrl) && !pdfUrl.includes("/api/dev-storage/");
+  const joined = !pdfUrl.includes("/api/dev-storage/");
   if (parts <= 1 || joined) return [pdfDownloadUrl(pdfUrl, slug)];
   return Array.from({ length: parts }, (_, i) => pdfUrl.replace(/\.pdf(?=\?)/, `.part-${i + 1}.pdf`));
 }
 
 /**
  * URL qui force le téléchargement avec un nom de fichier propre.
- * Supabase Storage et le relais Cloudflare acceptent `?download=<nom>`
+ * Le relais Cloudflare accepte `?download=<nom>`
  * (en-tête Content-Disposition).
  */
 export function pdfDownloadUrl(pdfUrl: string, slug: string): string {

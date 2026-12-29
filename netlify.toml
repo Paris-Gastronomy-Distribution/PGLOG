@@ -1,6 +1,8 @@
-# Configuration Netlify. Le site Next.js est pris en charge automatiquement
-# par l'adaptateur Next.js de Netlify ; le cron quotidien est dans
-# netlify/functions/keepalive.mts.
+# Netlify n'héberge plus le site : il redirige les liens déjà envoyés
+# (pgd-catalogues.netlify.app) vers Cloudflare. Voir redirection/_redirects.
 [build]
-  command = "npm run build"
-  publish = ".next"
+  base = "redirection"
+  publish = "."
+  command = ""
+  # Ne redéploie (15 crédits) que si la redirection change.
+  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- . ../netlify.toml"

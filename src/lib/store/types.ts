@@ -1,10 +1,11 @@
 import type { CatalogRow } from "../types";
 
 /** Où envoyer un fichier depuis le navigateur de l'admin. */
-export type UploadTarget =
-  | { path: string; kind: "supabase"; token: string }
-  /** Simple PUT : Cloudflare R2 (URL signée) ou stockage local. */
-  | { path: string; kind: "put"; url: string };
+export interface UploadTarget {
+  path: string;
+  /** Reçoit un simple PUT. */
+  url: string;
+}
 
 /** `is_active` est omis : la base le met à true par défaut. */
 export type NewCatalog = Omit<CatalogRow, "id" | "created_at" | "is_active">;
@@ -17,11 +18,11 @@ export type CatalogPatch = Partial<
 export class StoreError extends Error {}
 
 /**
- * Persistance des catalogues : Supabase en production, système de fichiers
- * local en développement quand Supabase n'est pas encore configuré.
+ * Persistance des catalogues : Cloudflare (D1 et R2) en ligne, système de
+ * fichiers local en développement.
  */
 export interface CatalogStore {
-  readonly kind: "supabase" | "local";
+  readonly kind: "cloudflare" | "local";
   list(): Promise<CatalogRow[]>;
   getBySlug(slug: string): Promise<CatalogRow | null>;
   getById(id: string): Promise<CatalogRow | null>;
