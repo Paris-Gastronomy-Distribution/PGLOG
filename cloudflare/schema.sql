@@ -14,6 +14,9 @@ create table if not exists catalogs (
   accent_color   text    not null default '#111111',
   allow_download integer not null default 0 check (allow_download in (0, 1)),
   pdf_url        text,
+  -- Sommaire cliquable (JSON, voir src/lib/toc.ts) ; null s'il n'a jamais été préparé.
+  -- Base créée avant : alter table catalogs add column toc text;
+  toc            text,
   -- 0 : lien désactivé depuis l'administration (rien n'est supprimé).
   is_active      integer not null default 1 check (is_active in (0, 1)),
   created_at     text    not null

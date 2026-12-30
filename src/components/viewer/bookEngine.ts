@@ -149,6 +149,14 @@ export class BookEngine {
 
   /* ---------- Commandes ---------- */
 
+  /** Page visée par la rubrique de sommaire sous ce point de l'écran, ou null. */
+  linkAt(clientX: number, clientY: number): number | null {
+    // Pendant un tour, la feuille en mouvement passe devant le sommaire.
+    if (this.flying.some((s) => s !== this.peek)) return null;
+    const link = document.elementsFromPoint(clientX, clientY).find((el) => el.classList.contains("fb-link"));
+    return link instanceof HTMLElement && this.o.container.contains(link) ? Number(link.dataset.target) : null;
+  }
+
   next(corner: Corner = "bottom") {
     this.go(this.wanted + 1, corner);
   }
@@ -361,7 +369,9 @@ export class BookEngine {
       else if (e.type === "pointerup" && Math.hypot(e.clientX - press.x, e.clientY - press.y) <= 5) {
         const p = this.local(e.clientX, e.clientY);
         const corner = p.y < 0.5 ? "top" : "bottom";
-        if (p.x > (this.double ? 0 : 0.4)) this.next(corner);
+        const link = this.linkAt(e.clientX, e.clientY);
+        if (link !== null) this.goTo(link);
+        else if (p.x > (this.double ? 0 : 0.4)) this.next(corner);
         else this.prev(corner);
       }
     };
@@ -676,6 +686,9 @@ export class BookEngine {
     }
     pages.forEach((el, i) => {
       const shown = i === left || i === right;
+      // Les rubriques d'un sommaire caché ne doivent pas recevoir le clavier.
+      el.inert = !shown;
+      el.classList.toggle("fb-page--open", shown && !this.flying.some((s) => s !== this.peek));
       if (!shown && !near.has(i)) {
         this.style(el, "display:none");
         return;

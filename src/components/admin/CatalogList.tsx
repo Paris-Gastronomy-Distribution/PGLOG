@@ -2,11 +2,15 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
-import { deleteCatalogAction, preparePdfAction, setCatalogActiveAction, updateCatalogAction } from "@/app/admin/actions";
+import { useEffect, useMemo, useState, useTransition } from "react";
+import { deleteCatalogAction, loadTocAction, preparePdfAction, saveTocAction, setCatalogActiveAction, updateCatalogAction } from "@/app/admin/actions";
 import type { AdminCatalog } from "@/lib/catalogs";
-import { BookIcon, ExternalIcon, LinkIcon, PencilIcon, PlusIcon, SearchIcon, TrashIcon } from "./icons";
+import { BookIcon, ExternalIcon, LinkIcon, ListIcon, PencilIcon, PlusIcon, SearchIcon, TrashIcon } from "./icons";
+import type { TocDraft } from "@/lib/toc";
+import { publishedSource, type TocSource } from "./detectToc";
 import { PublishError, uploadOriginalPdf } from "./pipeline";
+import { TocEditor } from "./TocEditor";
+import { useToc } from "./useToc";
 import { AccentPicker, Button, DEFAULT_ACCENT, buttonClass, cardClass, copyToClipboard, Dialog, Field, IconButton, inputClass, Spinner, Toggle, useToast } from "./ui";
 
 const dateFmt = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", year: "numeric" });
@@ -14,6 +18,7 @@ const dateFmt = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short
 export function CatalogList({ catalogs }: { catalogs: AdminCatalog[] }) {
   const [editing, setEditing] = useState<AdminCatalog | null>(null);
   const [deleting, setDeleting] = useState<AdminCatalog | null>(null);
+  const [indexing, setIndexing] = useState<AdminCatalog | null>(null);
   const [query, setQuery] = useState("");
   const toast = useToast();
 
@@ -103,6 +108,15 @@ export function CatalogList({ catalogs }: { catalogs: AdminCatalog[] }) {
                   {c.pageCount} pages · {dateFmt.format(new Date(c.createdAt))}
                   {c.allowDownload && c.hasPdf && " · PDF"}
                 </p>
+                {c.toc && c.toc.total > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setIndexing(c)}
+                    className={`mt-1 w-fit text-left text-[13px] font-medium hover:underline ${c.toc.missing ? "text-danger" : "text-success"}`}
+                  >
+                    {c.toc.missing ? `Sommaire : ${c.toc.missing} page${c.toc.missing > 1 ? "s" : ""} à indiquer` : c.toc.guessed ? `Sommaire : ${c.toc.guessed} page${c.toc.guessed > 1 ? "s" : ""} à vérifier` : "Sommaire cliquable"}
+                  </button>
+                )}
                 <a href={c.publicUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex w-fit items-center gap-1 text-[13px] font-semibold text-brand hover:underline">
                   Voir le catalogue
                   <ExternalIcon width={13} height={13} />
@@ -119,6 +133,9 @@ export function CatalogList({ catalogs }: { catalogs: AdminCatalog[] }) {
                   Copier le lien
                 </button>
                 <div className="flex items-center">
+                  <IconButton label="Sommaire cliquable" onClick={() => setIndexing(c)}>
+                    <ListIcon width={16} height={16} />
+                  </IconButton>
                   <IconButton label="Renommer / modifier" onClick={() => setEditing(c)}>
                     <PencilIcon width={16} height={16} />
                   </IconButton>
@@ -133,6 +150,7 @@ export function CatalogList({ catalogs }: { catalogs: AdminCatalog[] }) {
       )}
 
       <EditDialog key={editing?.id ?? "none"} catalog={editing} onClose={() => setEditing(null)} />
+      <TocDialog key={`toc-${indexing?.id ?? "none"}`} catalog={indexing} onClose={() => setIndexing(null)} />
       <DeleteDialog catalog={deleting} onClose={() => setDeleting(null)} />
     </section>
   );
@@ -282,6 +300,65 @@ function EditDialog({ catalog, onClose }: { catalog: AdminCatalog | null; onClos
           </div>
         </form>
       )}
+    </Dialog>
+  );
+}
+
+/** Sommaire d'un catalogue déjà publié : cherché seulement quand l'admin ouvre cette fenêtre. */
+function TocDialog({ catalog, onClose }: { catalog: AdminCatalog | null; onClose: () => void }) {
+  const router = useRouter();
+  const toast = useToast();
+  const [loaded, setLoaded] = useState<{ source: TocSource; saved: TocDraft[] | null } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const id = catalog?.id;
+
+  useEffect(() => {
+    if (!id) return;
+    let cancelled = false;
+    loadTocAction(id)
+      .then((res) => {
+        if (cancelled) return;
+        if (res.ok) setLoaded({ source: publishedSource(res.data.pages), saved: res.data.toc });
+        else setError(res.error);
+      })
+      .catch(() => !cancelled && setError("Chargement impossible (connexion interrompue)."));
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
+  const toc = useToc(loaded?.source ?? null, loaded?.saved ?? null);
+
+  const save = () =>
+    startTransition(async () => {
+      if (!catalog) return;
+      setError(null);
+      toc.stop();
+      const res = await saveTocAction(catalog.id, toc.drafts.map((d) => ({ ...d, guess: undefined })));
+      if (!res.ok) return setError(res.error);
+      toast("Sommaire enregistré");
+      router.refresh();
+      onClose();
+    });
+
+  return (
+    <Dialog open={Boolean(catalog)} onClose={pending ? () => undefined : onClose} title="Sommaire cliquable" wide="xl">
+      {loaded ? <TocEditor source={loaded.source} toc={toc} /> : !error && <Spinner />}
+      {error && (
+        <p className="mt-4 text-[13px] text-danger" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="mt-6 flex justify-end gap-2 border-t border-line-soft pt-5">
+        <Button variant="ghost" onClick={onClose} disabled={pending}>
+          Annuler
+        </Button>
+        <Button variant="primary" onClick={save} disabled={pending || !loaded || toc.status.name === "searching" || toc.status.name === "matching"}>
+          {pending && <Spinner />}
+          Enregistrer
+        </Button>
+      </div>
     </Dialog>
   );
 }

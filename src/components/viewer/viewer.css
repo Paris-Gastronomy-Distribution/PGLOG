@@ -398,6 +398,48 @@
   opacity: 0;
 }
 
+/* Rubriques cliquables du sommaire. */
+.fb-link {
+  position: absolute;
+  z-index: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent-ui) 16%, transparent);
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 160ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* À l'ouverture du sommaire, les rubriques s'éclairent un instant : on voit qu'elles se touchent. */
+.fb-page--open[data-state="loaded"] .fb-link {
+  animation: fb-link-hint 1500ms ease 250ms 1;
+}
+
+@keyframes fb-link-hint {
+  30%,
+  55% {
+    opacity: 1;
+  }
+}
+
+@media (hover: hover) {
+  .fb-link:hover {
+    opacity: 1;
+  }
+}
+
+.fb-link:active {
+  opacity: 1;
+}
+
+.fb-link:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--accent-ui);
+  outline-offset: 2px;
+}
+
 /* Ombre de reliure, côté intérieur de chaque page. */
 .fb-page__gutter {
   right: auto;

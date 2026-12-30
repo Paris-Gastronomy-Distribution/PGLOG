@@ -1,3 +1,5 @@
+import type { TocDraft, TocLink } from "./toc";
+
 /** Ligne de la table `catalogs` (voir cloudflare/schema.sql). */
 export interface CatalogRow {
   id: string;
@@ -17,6 +19,8 @@ export interface CatalogRow {
   accent_color: string;
   allow_download: boolean;
   pdf_url: string | null;
+  /** Sommaire cliquable ; null ou absent s'il n'a jamais été préparé. */
+  toc?: TocDraft[] | null;
   /**
    * false : lien désactivé depuis l'administration (le catalogue est conservé).
    * Absent si la colonne n'a pas encore été ajoutée à la base : actif.
@@ -44,6 +48,8 @@ export interface ViewerCatalog {
   hdWidth: number | null;
   /** Image d'aperçu 1200×630 (absolue, ou relative au site). */
   ogImage: string;
+  /** Rubriques cliquables du sommaire. */
+  toc: TocLink[];
   /** Téléchargement du PDF, ou null si non autorisé. */
   download: PdfDownload | null;
 }

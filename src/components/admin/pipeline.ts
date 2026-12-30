@@ -21,6 +21,7 @@ import {
 } from "@/lib/catalog-urls";
 import { prepareOriginalPdf } from "@/lib/original-pdf";
 import type { UploadTarget } from "@/lib/store/types";
+import type { TocDraft } from "@/lib/toc";
 
 /**
  * Conversion PDF → images, ENTIÈREMENT dans le navigateur de l'admin.
@@ -98,7 +99,7 @@ export async function openPdf(file: File): Promise<PDFDocumentProxy> {
   }
 }
 
-async function renderPage(page: PDFPageProxy, width: number, canvas: HTMLCanvasElement) {
+export async function renderPage(page: PDFPageProxy, width: number, canvas: HTMLCanvasElement) {
   const base = page.getViewport({ scale: 1 });
   const viewport = page.getViewport({ scale: width / base.width });
   canvas.width = Math.round(viewport.width);
@@ -295,6 +296,7 @@ export interface PublishInput {
   description: string;
   accentColor: string;
   allowDownload: boolean;
+  toc: TocDraft[];
 }
 
 export async function publishCatalog(
@@ -383,6 +385,7 @@ export async function publishCatalog(
       pageWidth,
       pageHeight,
       hdWidth,
+      toc: input.toc,
     });
     if (!result.ok) throw new PublishError(result.error);
     return result.data;

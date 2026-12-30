@@ -13,6 +13,11 @@ export const PlusIcon = (p: SVGProps<SVGSVGElement>) => (
     <path d="M12 5v14M5 12h14" />
   </I>
 );
+export const ListIcon = (p: SVGProps<SVGSVGElement>) => (
+  <I {...p}>
+    <path d="M4 6h10M4 12h10M4 18h10M19 6h1M19 12h1M19 18h1" />
+  </I>
+);
 export const LinkIcon = (p: SVGProps<SVGSVGElement>) => (
   <I {...p}>
     <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />

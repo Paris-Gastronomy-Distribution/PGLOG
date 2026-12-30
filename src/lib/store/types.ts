@@ -11,7 +11,7 @@ export interface UploadTarget {
 export type NewCatalog = Omit<CatalogRow, "id" | "created_at" | "is_active">;
 
 export type CatalogPatch = Partial<
-  Pick<CatalogRow, "title" | "description" | "accent_color" | "allow_download" | "pdf_url" | "is_active">
+  Pick<CatalogRow, "title" | "description" | "accent_color" | "allow_download" | "pdf_url" | "is_active" | "toc">
 >;
 
 /** Erreur métier affichable telle quelle à l'utilisateur. */

@@ -28,16 +28,22 @@ declare global {
 }
 
 /** SQLite n'a pas de booléens : 0 / 1 en base. */
-type DbRow = Omit<CatalogRow, "allow_download" | "is_active"> & { allow_download: number; is_active: number };
+type DbRow = Omit<CatalogRow, "allow_download" | "is_active" | "toc"> & {
+  allow_download: number;
+  is_active: number;
+  toc?: string | null;
+};
 
 const fromDb = (row: DbRow): CatalogRow => ({
   ...row,
   allow_download: row.allow_download === 1,
   is_active: row.is_active === 1,
+  toc: row.toc ? (JSON.parse(row.toc) as CatalogRow["toc"]) : null,
 });
-const toDb = (value: unknown) => (typeof value === "boolean" ? Number(value) : (value ?? null));
+const toDb = (value: unknown) =>
+  typeof value === "boolean" ? Number(value) : Array.isArray(value) ? JSON.stringify(value) : (value ?? null);
 
-const PATCHABLE = ["title", "description", "accent_color", "allow_download", "pdf_url", "is_active"] as const;
+const PATCHABLE = ["title", "description", "accent_color", "allow_download", "pdf_url", "is_active", "toc"] as const;
 
 /** Fiches dans la base D1, fichiers dans R2 (voir cloudflare/schema.sql et cloudflare/worker.mjs). */
 export function createCloudflareStore(): CatalogStore {

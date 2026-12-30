@@ -17,9 +17,10 @@ import {
   withPdfParts,
   withVersion,
 } from "@/lib/catalog-urls";
-import { catalogPublicUrl, toAdminCatalog, type AdminCatalog } from "@/lib/catalogs";
+import { catalogPageUrls, catalogPublicUrl, toAdminCatalog, type AdminCatalog } from "@/lib/catalogs";
 import { slugIssue } from "@/lib/slug";
 import { getStore } from "@/lib/store";
+import { checkTocDrafts, type TocDraft } from "@/lib/toc";
 import { StoreError, type CatalogStore, type UploadTarget } from "@/lib/store/types";
 
 export type ActionResult<T = null> = { ok: true; data: T } | { ok: false; error: string };
@@ -62,6 +63,12 @@ const storedPdfUrl = (store: CatalogStore, slug: string, parts: number) =>
 /** Nombre de fichiers du PDF envoyé : 0 = pas de PDF, plusieurs au-delà de 50 Mo. */
 function checkPdfParts(parts: number) {
   if (!Number.isInteger(parts) || parts < 0 || parts > MAX_PDF_PARTS) throw new InputError("Envoi du PDF invalide.");
+}
+
+function checkToc(value: unknown, pageCount: number): TocDraft[] {
+  const links = checkTocDrafts(value, pageCount);
+  if (!links) throw new InputError("Le sommaire contient une page ou une zone invalide.");
+  return links;
 }
 
 async function requireCatalog(store: CatalogStore, id: string) {
@@ -158,6 +165,8 @@ export interface FinalizeInput {
   pageHeight: number;
   /** Largeur des pages haute définition envoyées ({slug}/page-001-hd.webp…). */
   hdWidth: number;
+  /** Rubriques cliquables du sommaire. */
+  toc: TocDraft[];
 }
 
 export async function finalizeCatalogAction(input: FinalizeInput): Promise<ActionResult<{ url: string; slug: string }>> {
@@ -172,6 +181,8 @@ export async function finalizeCatalogAction(input: FinalizeInput): Promise<Actio
     if (!dims.every((n) => Number.isInteger(n) && n > 0)) throw new InputError("Dimensions de pages invalides.");
     if (input.hdWidth > PAGE_HD_WIDTH) throw new InputError("Dimensions de pages invalides.");
 
+    const toc = checkToc(input.toc, input.pageCount);
+
     await store.insert({
       slug: input.slug,
       title: input.title.trim(),
@@ -184,6 +195,7 @@ export async function finalizeCatalogAction(input: FinalizeInput): Promise<Actio
       accent_color: input.accentColor,
       allow_download: input.pdfParts > 0,
       pdf_url: input.pdfParts > 0 ? storedPdfUrl(store, input.slug, input.pdfParts) : null,
+      toc,
     });
     revalidateCatalog(input.slug);
     return { ok: true, data: { url: catalogPublicUrl(input.slug), slug: input.slug } };
@@ -254,6 +266,31 @@ export async function preparePdfAction(
     const row = await requireCatalog(store, id);
     const targets = await store.createUploadTargets(pdfUploadPaths(row.slug));
     return { ok: true, data: { slug: row.slug, targets, pageCount: row.page_count } };
+  } catch (err) {
+    return failure(err);
+  }
+}
+
+/** Pages et sommaire actuel d'un catalogue publié, pour l'éditeur de sommaire. */
+export async function loadTocAction(id: string): Promise<ActionResult<{ pages: string[]; toc: TocDraft[] | null }>> {
+  try {
+    await requireAdmin();
+    const store = getStore();
+    const row = await requireCatalog(store, id);
+    return { ok: true, data: { pages: catalogPageUrls(row, store), toc: row.toc ?? null } };
+  } catch (err) {
+    return failure(err);
+  }
+}
+
+export async function saveTocAction(id: string, links: TocDraft[]): Promise<ActionResult> {
+  try {
+    await requireAdmin();
+    const store = getStore();
+    const row = await requireCatalog(store, id);
+    await store.update(id, { toc: checkToc(links, row.page_count) });
+    revalidateCatalog(row.slug);
+    return { ok: true, data: null };
   } catch (err) {
     return failure(err);
   }

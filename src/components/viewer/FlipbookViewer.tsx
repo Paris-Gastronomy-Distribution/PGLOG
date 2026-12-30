@@ -77,6 +77,7 @@ export default function FlipbookViewer({ catalog }: { catalog: ViewerCatalog }) 
     layout,
     touchMode,
     title: catalog.title,
+    toc: catalog.toc,
   });
 
   // Signale à SelfHeal que le lecteur a bien démarré.
@@ -156,7 +157,7 @@ export default function FlipbookViewer({ catalog }: { catalog: ViewerCatalog }) 
     [isZoomed, resetZoom, bookGoTo],
   );
 
-  useTouchGestures({ enabled: touchMode, stageRef, zoom, book, onNext: next, onPrev: prev });
+  useTouchGestures({ enabled: touchMode, stageRef, zoom, book, onNext: next, onPrev: prev, onLink: goTo });
   usePanOverlay(overlayRef, zoom, !touchMode && isZoomed);
 
   /* ---------- Toast ---------- */

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import type { TocLink } from "@/lib/toc";
 import type { BookEngine } from "./bookEngine";
 import { spreadStart, type BookLayout } from "./layout";
 
@@ -29,11 +30,12 @@ interface Options {
   /** Écran tactile : gestes gérés par le viewer (useGestures), pas par le livre. */
   touchMode: boolean;
   title: string;
+  toc: TocLink[];
 }
 
 /* ---------- Pages (DOM impératif, réutilisé entre ré-initialisations) ---------- */
 
-function createPageElements(urls: string[], hdUrls: string[] | null, title: string): HTMLElement[] {
+function createPageElements(urls: string[], hdUrls: string[] | null, title: string, toc: TocLink[]): HTMLElement[] {
   return urls.map((url, i) => {
     const page = document.createElement("div");
     page.className = "fb-page";
@@ -62,6 +64,17 @@ function createPageElements(urls: string[], hdUrls: string[] | null, title: stri
     gutter.className = "fb-page__gutter";
 
     page.append(skeleton, img, error, gutter);
+    for (const l of toc) {
+      if (l.page !== i + 1) continue;
+      // La souris et le doigt passent par le livre (linkAt) ; le bouton sert au clavier et aux lecteurs d'écran.
+      const link = document.createElement("button");
+      link.type = "button";
+      link.className = "fb-link";
+      link.dataset.target = String(l.target - 1);
+      link.setAttribute("aria-label", l.label ? `${l.label}, page ${l.target}` : `Aller à la page ${l.target}`);
+      link.style.cssText = `left:${l.x * 100}%;top:${l.y * 100}%;width:${l.w * 100}%;height:${l.h * 100}%`;
+      page.append(link);
+    }
     return page;
   });
 }
@@ -147,7 +160,7 @@ function sizeContainer(el: HTMLElement, layout: BookLayout) {
 
 /* ---------- Hook ---------- */
 
-export function useFlipbook({ hostRef, pages, hdPages, hd, layout, touchMode, title }: Options) {
+export function useFlipbook({ hostRef, pages, hdPages, hd, layout, touchMode, title, toc }: Options) {
   const pageCount = pages.length;
   const [current, setCurrent] = useState(0);
   /** Page visée pendant une animation (sert au recentrage du livre). */
@@ -170,9 +183,9 @@ export function useFlipbook({ hostRef, pages, hdPages, hd, layout, touchMode, ti
   });
 
   const getPageEls = useCallback(() => {
-    pageElsRef.current ??= createPageElements(pages, hdPages, title);
+    pageElsRef.current ??= createPageElements(pages, hdPages, title, toc);
     return pageElsRef.current;
-  }, [pages, hdPages, title]);
+  }, [pages, hdPages, title, toc]);
 
   const loadRange = useCallback(
     (from: number, to: number) => {
@@ -199,6 +212,11 @@ export function useFlipbook({ hostRef, pages, hdPages, hd, layout, touchMode, ti
     container.className = `fb-book fb-book--${mode}`;
     host.appendChild(container);
     containerRef.current = container;
+    // Rubrique du sommaire choisie au clavier (detail vaut 0) : la souris et le doigt sont suivis ailleurs.
+    container.addEventListener("click", (e) => {
+      const link = e.detail === 0 && e.target instanceof Element ? e.target.closest<HTMLElement>(".fb-link") : null;
+      if (link) engineRef.current?.goTo(Number(link.dataset.target));
+    });
     setReady(false);
     setError(null);
 
@@ -287,6 +305,8 @@ export function useFlipbook({ hostRef, pages, hdPages, hd, layout, touchMode, ti
   const next = useCallback((corner?: "top" | "bottom") => engineRef.current?.next(corner), []);
   const prev = useCallback((corner?: "top" | "bottom") => engineRef.current?.prev(corner), []);
   const goTo = useCallback((index: number) => engineRef.current?.goTo(index), []);
+  /** Rubrique de sommaire sous un point de l'écran (index de page), ou null. */
+  const linkAt = useCallback((x: number, y: number) => engineRef.current?.linkAt(x, y) ?? null, []);
   /** Active/désactive la souris sur les pages (désactivée pendant le zoom). */
   const setInteractive = useCallback((value: boolean) => engineRef.current?.setInteractive(value), []);
   /** Page tenue au doigt (voir useGestures). */
@@ -308,6 +328,7 @@ export function useFlipbook({ hostRef, pages, hdPages, hd, layout, touchMode, ti
     next,
     prev,
     goTo,
+    linkAt,
     preload: loadAround,
     setInteractive,
     startDrag,

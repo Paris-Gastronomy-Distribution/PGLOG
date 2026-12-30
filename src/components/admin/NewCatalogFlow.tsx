@@ -6,10 +6,13 @@ import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { checkSlugAction } from "@/app/admin/actions";
 import { sanitizeSlugInput, slugify, slugIssue, titleFromFilename } from "@/lib/slug";
 import { ArrowLeftIcon, CheckIcon, ExternalIcon, LinkIcon, MailIcon, PlusIcon, WhatsAppIcon } from "./icons";
+import { pdfSource, type TocSource } from "./detectToc";
+import { TocEditor, tocSummary } from "./TocEditor";
+import { useToc } from "./useToc";
 import { PdfDropzone, type LoadedPdf } from "./PdfDropzone";
 import { formatBytes, openPdf, publishCatalog, PublishError, renderThumbnail, type PublishProgress } from "./pipeline";
 import { mailtoHref, whatsappHref } from "./share";
-import { AccentPicker, Button, DEFAULT_ACCENT, buttonClass, cardClass, copyToClipboard, Field, inputClass, Spinner, Toggle, useToast } from "./ui";
+import { AccentPicker, Button, DEFAULT_ACCENT, buttonClass, cardClass, copyToClipboard, Dialog, Field, inputClass, Spinner, Toggle, useToast } from "./ui";
 
 type SlugCheck = { slug: string; available: boolean | null; error?: string };
 
@@ -42,6 +45,17 @@ export function NewCatalogFlow({ siteHost, isLocal }: { siteHost: string; isLoca
   const [loaded, setLoaded] = useState<LoadedPdf | null>(null);
   const [fileLoading, setFileLoading] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
+
+  /* ---------- Sommaire ---------- */
+  const [source, setSource] = useState<TocSource | null>(null);
+  const toc = useToc(source, null);
+  const [tocOpen, setTocOpen] = useState(false);
+  const tocInfo = tocSummary(toc);
+  /** Fermer la vérification vaut accord : plus rien n'est « à vérifier ». */
+  const confirmToc = () => {
+    if (!tocInfo.busy) toc.setDrafts((all) => all.map((d) => ({ ...d, guess: undefined })));
+    setTocOpen(false);
+  };
 
   /* ---------- Publication ---------- */
   const [phase, setPhase] = useState<Phase>({ name: "form" });
@@ -93,12 +107,14 @@ export function NewCatalogFlow({ siteHost, isLocal }: { siteHost: string; isLoca
       setFileError(null);
       setFileLoading(true);
       setLoaded(null);
+      setSource(null);
       void pdfRef.current?.loadingTask.destroy();
       pdfRef.current = null;
       try {
         const pdf = await openPdf(file);
         const thumbnail = await renderThumbnail(pdf);
         pdfRef.current = pdf;
+        setSource(pdfSource(pdf));
         setLoaded({ name: file.name, size: formatBytes(file.size), pages: pdf.numPages, thumbnail });
         setTitle((t) => t || titleFromFilename(file.name));
       } catch (err) {
@@ -113,29 +129,33 @@ export function NewCatalogFlow({ siteHost, isLocal }: { siteHost: string; isLoca
   const clearFile = () => {
     void pdfRef.current?.loadingTask.destroy();
     pdfRef.current = null;
+    setSource(null);
     setLoaded(null);
   };
 
   const canPublish =
-    Boolean(title.trim()) && !issue && check?.slug === effectiveSlug && check.available === true && Boolean(loaded) && !fileLoading;
+    Boolean(title.trim()) && !issue && check?.slug === effectiveSlug && check.available === true && Boolean(loaded) && !fileLoading && !tocInfo.busy;
 
   const blockers = [
     !title.trim() && "un titre",
     !loaded && "le PDF",
+    loaded && tocInfo.busy && "la fin de la lecture du sommaire",
     title.trim() && (issue || (check?.slug === effectiveSlug && check.available === false)) && "un lien valide",
   ].filter(Boolean) as string[];
 
   /* ---------- Publication ---------- */
 
+  const { drafts, stop: stopToc } = toc;
   const publish = useCallback(async () => {
     const pdf = pdfRef.current;
     if (!pdf) return;
+    stopToc();
     const controller = new AbortController();
     abortRef.current = controller;
     setPhase({ name: "publishing", progress: { stage: "prepare", total: pdf.numPages, rendered: 0, uploaded: 0 } });
     try {
       const res = await publishCatalog(
-        { pdf, slug: effectiveSlug, title, description, accentColor: accent, allowDownload },
+        { pdf, slug: effectiveSlug, title, description, accentColor: accent, allowDownload, toc: drafts },
         (progress) => setPhase((p) => (p.name === "publishing" ? { ...p, progress } : p)),
         controller.signal,
       );
@@ -156,7 +176,7 @@ export function NewCatalogFlow({ siteHost, isLocal }: { siteHost: string; isLoca
     } finally {
       abortRef.current = null;
     }
-  }, [effectiveSlug, title, description, accent, allowDownload, toast]);
+  }, [effectiveSlug, title, description, accent, allowDownload, drafts, stopToc, toast]);
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -213,6 +233,14 @@ export function NewCatalogFlow({ siteHost, isLocal }: { siteHost: string; isLoca
 
   return (
     <form onSubmit={onSubmit} className="mx-auto w-full max-w-6xl">
+      <Dialog open={tocOpen && source !== null} onClose={() => setTocOpen(false)} title="Sommaire cliquable" wide="xl">
+        {source && <TocEditor source={source} toc={toc} />}
+        <div className="mt-6 flex justify-end border-t border-line-soft pt-5">
+          <Button variant="primary" onClick={confirmToc}>
+            Terminé
+          </Button>
+        </div>
+      </Dialog>
       <Link href="/admin" className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-brand hover:underline">
         <ArrowLeftIcon width={16} height={16} />
         Retour
@@ -227,6 +255,17 @@ export function NewCatalogFlow({ siteHost, isLocal }: { siteHost: string; isLoca
           <div className="mt-5">
             <PdfDropzone loaded={loaded} loading={fileLoading} error={fileError} onFile={(f) => void handleFile(f)} onClear={clearFile} />
           </div>
+          {loaded && source && (
+            <div className={`mt-4 flex items-center gap-3 rounded-xl border p-4 ${tocInfo.missing > 0 && !tocInfo.busy ? "border-danger/40 bg-danger/5" : "border-line bg-canvas"}`}>
+              {tocInfo.busy && <Spinner />}
+              <p className="min-w-0 flex-1 text-[14px] font-medium text-navy" role="status">
+                {tocInfo.text}
+              </p>
+              <Button size="sm" onClick={() => setTocOpen(true)}>
+                {tocInfo.missing > 0 && !tocInfo.busy ? "Indiquer les pages" : "Vérifier"}
+              </Button>
+            </div>
+          )}
           <p className="mt-4 text-[13px] leading-relaxed text-slate">
             Les pages sont calculées en haute définition directement dans ce navigateur, à partir du PDF vectoriel : rien n&apos;est envoyé avant
             que vous cliquiez sur « Publier ».

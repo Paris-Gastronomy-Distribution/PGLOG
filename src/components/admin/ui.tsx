@@ -179,7 +179,7 @@ export function Dialog({
   onClose: () => void;
   title: string;
   children: ReactNode;
-  wide?: boolean;
+  wide?: boolean | "xl";
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -196,7 +196,7 @@ export function Dialog({
       onClick={(e) => {
         if (e.target === ref.current) onClose();
       }}
-      className={`m-auto w-[calc(100%-32px)] ${wide ? "max-w-xl" : "max-w-md"} rounded-2xl border border-line bg-white p-0 text-navy shadow-[0_24px_60px_rgba(27,36,83,0.18)] backdrop:bg-navy/40 backdrop:backdrop-blur-[2px]`}
+      className={`m-auto w-[calc(100%-32px)] ${wide === "xl" ? "max-w-5xl" : wide ? "max-w-xl" : "max-w-md"} rounded-2xl border border-line bg-white p-0 text-navy shadow-[0_24px_60px_rgba(27,36,83,0.18)] backdrop:bg-navy/40 backdrop:backdrop-blur-[2px]`}
       aria-label={title}
     >
       {open && (

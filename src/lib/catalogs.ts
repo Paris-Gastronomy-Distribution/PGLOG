@@ -5,6 +5,7 @@ import { DEMO_CATALOG, DEMO_SLUG } from "./demo-catalog";
 import { getSiteUrl, isHosted } from "./site";
 import { getStore } from "./store";
 import type { CatalogStore } from "./store/types";
+import { readyLinks } from "./toc";
 import { isActive, type CatalogRow, type ViewerCatalog } from "./types";
 
 /** Version des fichiers : invalide les caches si un slug est réutilisé. */
@@ -36,6 +37,7 @@ function toViewerCatalog(row: CatalogRow, store: CatalogStore): ViewerCatalog {
     hdPages: hdWidth ? pageUrls(row, store, pageHdPath) : null,
     hdWidth,
     ogImage: withVersion(store.publicUrl(ogImagePath(row.slug)), fileVersion(row)),
+    toc: readyLinks(row.toc ?? []),
     download:
       row.allow_download && row.pdf_url
         ? { urls: pdfDownloadUrls(row.pdf_url, row.slug), fileName: `${row.slug}.pdf` }
@@ -75,6 +77,9 @@ export const lookupCatalog = cache(async (slug: string): Promise<CatalogLookup> 
   return { status: "ok", catalog: toViewerCatalog(row, store) };
 });
 
+/** Images des pages d'un catalogue, pour préparer son sommaire dans l'administration. */
+export const catalogPageUrls = (row: CatalogRow, store: CatalogStore) => pageUrls(row, store, pagePath);
+
 /** Lien public d'un catalogue, à envoyer aux clients. */
 export function catalogPublicUrl(slug: string): string {
   return new URL(`/c/${slug}`, getSiteUrl()).toString();
@@ -89,6 +94,8 @@ export interface AdminCatalog {
   accentColor: string;
   allowDownload: boolean;
   hasPdf: boolean;
+  /** Sommaire : rubriques trouvées, et celles dont la page reste à indiquer ; null s'il n'a jamais été cherché. */
+  toc: { total: number; missing: number; guessed: number } | null;
   active: boolean;
   pageCount: number;
   coverUrl: string | null;
@@ -106,6 +113,7 @@ export function toAdminCatalog(row: CatalogRow): AdminCatalog {
     accentColor: row.accent_color,
     allowDownload: row.allow_download,
     hasPdf: Boolean(row.pdf_url),
+    toc: row.toc ? { total: row.toc.length, missing: row.toc.length - readyLinks(row.toc).length, guessed: row.toc.filter((d) => d.guess).length } : null,
     active: isActive(row),
     pageCount: row.page_count,
     coverUrl: row.cover_url ? withVersion(row.cover_url, fileVersion(row)) : null,

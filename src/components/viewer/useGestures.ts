@@ -17,7 +17,10 @@ interface TouchOptions {
     startDrag: (forward: boolean, x: number, y: number) => boolean;
     moveDrag: (x: number, y: number) => void;
     endDrag: (cancel?: boolean) => void;
+    /** Rubrique de sommaire sous un point de l'écran : index de la page à ouvrir, ou null. */
+    linkAt: (x: number, y: number) => number | null;
   };
+  onLink: (index: number) => void;
   onNext: (corner: "top" | "bottom") => void;
   onPrev: (corner: "top" | "bottom") => void;
 }
@@ -35,14 +38,15 @@ const mid = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y)
 /**
  * Gestes tactiles (écrans tactiles uniquement) sur la scène :
  * - glisser gauche/droite → la page suit le doigt, puis se tourne ou retombe ;
+ * - toucher une rubrique du sommaire → sa page ;
  * - toucher le bord gauche/droit → page précédente/suivante ;
  * - pincer → zoom, double toucher → zoom ×2,5 / retour ;
  * - glisser quand zoomé → déplacement.
  */
-export function useTouchGestures({ enabled, stageRef, zoom, book, onNext, onPrev }: TouchOptions) {
-  const cb = useRef({ zoom, book, onNext, onPrev });
+export function useTouchGestures({ enabled, stageRef, zoom, book, onNext, onPrev, onLink }: TouchOptions) {
+  const cb = useRef({ zoom, book, onNext, onPrev, onLink });
   useEffect(() => {
-    cb.current = { zoom, book, onNext, onPrev };
+    cb.current = { zoom, book, onNext, onPrev, onLink };
   });
 
   useEffect(() => {
@@ -61,7 +65,7 @@ export function useTouchGestures({ enabled, stageRef, zoom, book, onNext, onPrev
     };
 
     const ignore = (e: PointerEvent) =>
-      e.pointerType === "mouse" || (e.target instanceof Element && !!e.target.closest("button, a, input, [data-no-zoom]"));
+      e.pointerType === "mouse" || (e.target instanceof Element && !!e.target.closest("button:not(.fb-link), a, input, [data-no-zoom]"));
 
     const beginSingle = (p: Point) => {
       const t = cb.current.zoom.get();
@@ -122,6 +126,14 @@ export function useTouchGestures({ enabled, stageRef, zoom, book, onNext, onPrev
     const handleTap = (p: Point) => {
       const now = performance.now();
       const { zoom: z, onNext: next, onPrev: previous } = cb.current;
+      const { left, top } = stage.getBoundingClientRect();
+      const link = cb.current.book.linkAt(p.x + left, p.y + top);
+      if (link !== null) {
+        clearTimeout(tapTimer);
+        lastTap = null;
+        cb.current.onLink(link);
+        return;
+      }
       if (lastTap && now - lastTap.t < DOUBLE_TAP_MS && dist(lastTap.p, p) < 30) {
         clearTimeout(tapTimer);
         lastTap = null;
